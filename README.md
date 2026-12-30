@@ -91,16 +91,19 @@ What the integration suite covers (`backend/tests/integration`):
 
 ## Measured results
 
-These numbers are copied from the phase evaluation logs ([phase 3](docs/eval/phase-3-eval.md),
-[phase 5](docs/eval/phase-5-eval.md)). Latency depends on the machine; re-run the commands above to
-compare. The fraud-test numbers are deterministic for a given seed and must match a fresh run
+These numbers come from fresh runs on a clean stack (`docker compose down -v` then `up`) during phase 7
+(see also the logs in [phase 3](docs/eval/phase-3-eval.md) and [phase 5](docs/eval/phase-5-eval.md)).
+Latency depends on the machine; re-run the commands above to compare. The fraud-test numbers are deterministic for a given seed and must match a fresh run
 (EC-P7-03).
 
-**Load test** (`npm run load-test -- --bots 200`): 239 requests sent, 239 acked, 0 lost; 109
-accepted, 130 rejected (`BELOW_MINIMUM`); `api-1` 112 / `api-2` 127; 10/10 snipe extensions; SOLD
-at 197,100 cents; ack latency p50 87 ms, p95 227 ms; exit 0, 13/13 checks passed.
+**Load test** (`npm run load-test -- --bots 200`; PowerShell: `-- -- --bots 200`), fresh run in phase 7
+(counts, prices and latencies vary a little per run because bot timing is random; the 13 checks
+must always pass): 242 sent, 242 acked, 0 lost; 114
+accepted, 128 rejected (`BELOW_MINIMUM`); `api-1` 118 / `api-2` 124; 10/10 snipe extensions; SOLD
+at 199,500 cents; ack latency p50 37 ms, p95 237 ms; exit 0, 13/13 checks passed.
 
-**Fraud test** (`npm run fraud-test -- --seed 42`, defaults `--auctions 30 --shills 8`): planted 240,
+**Fraud test** (`npm run fraud-test -- --seed 42`; PowerShell: `-- -- --seed 42`; re-run in phase 7
+with identical output, signals R1=120 R2=240 R3=301 R4=30 R5=240; defaults `--auctions 30 --shills 8`): planted 240,
 caught 240, missed 0, false alarms 0, precision 100.0 %, recall 100.0 %. The simulator plants shills
 with the signatures the detector looks for, so the perfect score demonstrates reproducibility and
 correct wiring, not real-world accuracy.
