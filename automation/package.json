@@ -1,0 +1,24 @@
+{
+  "name": "auctionverse-automation",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AuctionVerse post-auction automation consumers (skeleton in P0, implemented in P6)",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3",
+    "ioredis": "^5.11.1",
+    "pino": "^9.14.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "tsx": "^4.23.18",
+    "typescript": "^5.9.3"
+  }
+}

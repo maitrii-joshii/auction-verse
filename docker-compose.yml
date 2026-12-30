@@ -1,0 +1,189 @@
+# AuctionVerse: one command starts the whole stack.
+#   docker compose up -d --build
+#
+# Services: nginx, api-1, api-2, worker, automation, postgres, redis, mailpit, and a one-shot `init`
+# (migrations + seed). Configuration comes from `.env` (see .env.example); every value has a
+# development default here, so the stack also starts without a `.env` file.
+
+x-backend-env: &backend-env
+  NODE_ENV: ${NODE_ENV:-production}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL: ${DATABASE_URL:-postgresql://auction:auction@postgres:5432/auctionverse?connection_limit=20}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+  JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-please-0123456789}
+  DEFAULT_AUCTION_DURATION_SEC: ${DEFAULT_AUCTION_DURATION_SEC:-120}
+  RECONCILE_INTERVAL_SEC: ${RECONCILE_INTERVAL_SEC:-30}
+  SNIPE_WINDOW_SEC: ${SNIPE_WINDOW_SEC:-30}
+  SNIPE_MAX_EXTENSIONS: ${SNIPE_MAX_EXTENSIONS:-10}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  GROQ_VISION_MODEL: ${GROQ_VISION_MODEL:-meta-llama/llama-4-scout-17b-16e-instruct}
+  GROQ_TEXT_MODEL: ${GROQ_TEXT_MODEL:-llama-3.3-70b-versatile}
+  AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-1500}
+  COMPARABLES_K: ${COMPARABLES_K:-5}
+  FRAUD_THRESHOLD: ${FRAUD_THRESHOLD:-0.5}
+  FRAUD_WEIGHTS_R1: ${FRAUD_WEIGHTS_R1:-0.35}
+  FRAUD_WEIGHTS_R2: ${FRAUD_WEIGHTS_R2:-0.2}
+  FRAUD_WEIGHTS_R3: ${FRAUD_WEIGHTS_R3:-0.15}
+  FRAUD_WEIGHTS_R4: ${FRAUD_WEIGHTS_R4:-0.1}
+  FRAUD_WEIGHTS_R5: ${FRAUD_WEIGHTS_R5:-0.2}
+  PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
+  STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+  STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+  OFFER_TTL_SEC: ${OFFER_TTL_SEC:-300}
+  SMTP_HOST: ${SMTP_HOST:-mailpit}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  ENABLE_TEST_ENDPOINTS: ${ENABLE_TEST_ENDPOINTS:-true}
+  UPLOAD_DIR: /uploads
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  image: auctionverse-backend:latest
+  restart: unless-stopped
+
+x-api: &api
+  <<: *backend
+  command: ['node', 'dist/src/server.js']
+  volumes:
+    - uploads:/uploads
+  healthcheck:
+    test:
+      - CMD
+      - node
+      - -e
+      - "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+    interval: 5s
+    timeout: 3s
+    retries: 10
+    start_period: 10s
+  depends_on: &backend-deps
+    init:
+      condition: service_completed_successfully
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-auction}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-auction}
+      POSTGRES_DB: ${POSTGRES_DB:-auctionverse}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - '${MAILPIT_UI_PORT:-8025}:8025'
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # One-shot: apply migrations (including pg_trgm + trigram index), then seed. The API, worker and
+  # automation start only after it exits with code 0 (EC-P0-01). Safe to re-run (EC-P0-03).
+  init:
+    <<: *backend
+    restart: 'no'
+    command: ['sh', '-c', 'npx prisma migrate deploy && node dist/scripts/seed/index.js']
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: init
+      SEED_PASSWORD: ${SEED_PASSWORD:-password123}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api-1:
+    <<: *api
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: api-1
+
+  api-2:
+    <<: *api
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: api-2
+
+  worker:
+    <<: *backend
+    command: ['node', 'dist/src/worker.js']
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: worker
+    healthcheck:
+      # The worker has no HTTP port: healthy while its heartbeat file is fresh (< 1 minute old).
+      test: ['CMD-SHELL', 'find /tmp/heartbeat -mmin -1 2>/dev/null | grep -q .']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
+    depends_on: *backend-deps
+
+  automation:
+    <<: *backend
+    working_dir: /app/automation
+    command: ['node', 'dist/index.js']
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: automation
+    healthcheck:
+      test: ['CMD-SHELL', 'find /tmp/heartbeat -mmin -1 2>/dev/null | grep -q .']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
+    depends_on:
+      <<: *backend-deps
+      mailpit:
+        condition: service_healthy
+
+  nginx:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile
+    image: auctionverse-nginx:latest
+    restart: unless-stopped
+    ports:
+      - '${HTTP_PORT:-8080}:80'
+    volumes:
+      - uploads:/uploads:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1/healthz >/dev/null 2>&1 || exit 1']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # Nginx resolves the upstream hosts at startup, so both API instances must be healthy first.
+    depends_on:
+      api-1:
+        condition: service_healthy
+      api-2:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  uploads:
