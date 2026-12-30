@@ -9,12 +9,14 @@ export function Nav() {
   if (!user) return null;
   const seller = user.role === 'SELLER' || user.role === 'ADMIN';
   const admin = user.role === 'ADMIN';
+  const bidder = user.role === 'BIDDER';
 
   return (
     <header className="nav">
       <span className="brand">AuctionVerse</span>
       <nav className="nav-links">
         <NavLink to="/auctions">Auctions</NavLink>
+        {bidder && <NavLink to="/wallet">Wallet</NavLink>}
         {seller && <NavLink to="/seller/listings">My listings</NavLink>}
         {seller && <NavLink to="/seller/new">New listing</NavLink>}
         {admin && <NavLink to="/admin/fraud">Fraud</NavLink>}

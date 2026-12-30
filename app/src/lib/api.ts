@@ -66,7 +66,25 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
 
-  if (res.status === 401 && token) {
+  return handleResponse<T>(res, token !== null);
+}
+
+/** Multipart upload (listing photos, P5.4). The browser sets the multipart boundary itself. */
+export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers,
+    body: form,
+  });
+  return handleResponse<T>(res, token !== null);
+}
+
+async function handleResponse<T>(res: Response, hadToken: boolean): Promise<T> {
+  if (res.status === 401 && hadToken) {
     // A 401 on a request that carried a token means the session expired (EC-P4-07): clear it and
     // let the app route back to /login. A 401 on the login request (no token) falls through to the
     // generic handler below, so wrong credentials surface the server's own message.

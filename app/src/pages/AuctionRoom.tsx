@@ -316,12 +316,18 @@ export function AuctionRoom() {
         <h2>Auctioneer</h2>
         {feed.length === 0 && (
           <p className="muted">
-            Live commentary appears here during the auction (added in Phase 5).
+            Live commentary from the verified auctioneer appears here: committed bids, going
+            once/twice, corrections and the result.
           </p>
         )}
         <ul className="feed">
           {feed.map((m, i) => (
-            <li key={`${m.eventVersion ?? 'msg'}-${i}`}>{m.text}</li>
+            <li key={`${m.eventVersion ?? 'msg'}-${i}`}>
+              {m.text}
+              {m.source && (
+                <span className="muted"> · {m.source === 'LLM' ? 'AI' : 'template'}</span>
+              )}
+            </li>
           ))}
         </ul>
       </section>

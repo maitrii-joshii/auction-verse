@@ -16,6 +16,11 @@ export interface BidServiceDeps {
   instanceId: string;
   snipeWindowMs: number;
   snipeMaxExtensions: number;
+  /** When true (PAYMENTS_ENABLED), a bidder without a saved card is rejected (P6.2). */
+  paymentsEnabled: boolean;
+  /** "Going once/twice" offsets before ends_at (§7.6). */
+  goingOnceSec: number;
+  goingTwiceSec: number;
 }
 
 /**
@@ -27,11 +32,11 @@ export class BidService {
   constructor(private readonly deps: BidServiceDeps) {}
 
   async submit(req: BidRequest): Promise<BidAck> {
-    const { prisma, instanceId, snipeWindowMs, snipeMaxExtensions } = this.deps;
+    const { prisma, instanceId, snipeWindowMs, snipeMaxExtensions, paymentsEnabled } = this.deps;
     try {
       const result = await bidTransaction(
         prisma,
-        { instanceId, snipeWindowMs, snipeMaxExtensions },
+        { instanceId, snipeWindowMs, snipeMaxExtensions, paymentsEnabled },
         req,
       );
       if (result.committed) await this.afterCommit(result.committed);
@@ -63,13 +68,48 @@ export class BidService {
     }
 
     const jobs: Promise<void>[] = [];
-    if (c.extended) jobs.push(queues.scheduleClose(c.auctionId, c.endsAtMs, c.serverNow));
+    if (c.extended) {
+      jobs.push(queues.scheduleClose(c.auctionId, c.endsAtMs, c.serverNow));
+      jobs.push(...this.tickJobs(c.auctionId, c.version, c.endsAtMs, c.serverNow));
+    }
     jobs.push(
-      queues.enqueueAuctioneer({ auctionId: c.auctionId, version: c.version, type: 'BID' }),
+      queues.enqueueAuctioneer({
+        auctionId: c.auctionId,
+        version: c.version,
+        type: 'BID',
+        price: c.price,
+      }),
     );
     const last = c.newBids[c.newBids.length - 1];
     if (last) jobs.push(queues.enqueueFraudBid(c.auctionId, c.actorId, last.seq));
     await Promise.all(jobs);
+  }
+
+  private tickJobs(
+    auctionId: number,
+    version: number,
+    endsAtMs: number,
+    nowMs: number,
+  ): Promise<void>[] {
+    const { queues, goingOnceSec, goingTwiceSec } = this.deps;
+    return [
+      queues.scheduleAuctioneerTick(
+        auctionId,
+        'GOING_ONCE',
+        version,
+        endsAtMs,
+        goingOnceSec,
+        nowMs,
+      ),
+      queues.scheduleAuctioneerTick(
+        auctionId,
+        'GOING_TWICE',
+        version,
+        endsAtMs,
+        goingTwiceSec,
+        nowMs,
+      ),
+    ];
   }
 
   private async buildUpdate(c: Committed): Promise<AuctionUpdateEvent> {

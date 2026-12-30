@@ -16,22 +16,37 @@ x-backend-env: &backend-env
   SNIPE_WINDOW_SEC: ${SNIPE_WINDOW_SEC:-30}
   SNIPE_MAX_EXTENSIONS: ${SNIPE_MAX_EXTENSIONS:-10}
   GROQ_API_KEY: ${GROQ_API_KEY:-}
+  GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
   GROQ_VISION_MODEL: ${GROQ_VISION_MODEL:-meta-llama/llama-4-scout-17b-16e-instruct}
   GROQ_TEXT_MODEL: ${GROQ_TEXT_MODEL:-llama-3.3-70b-versatile}
   AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-1500}
   COMPARABLES_K: ${COMPARABLES_K:-5}
+  AUCTIONEER_GOING_ONCE_SEC: ${AUCTIONEER_GOING_ONCE_SEC:-20}
+  AUCTIONEER_GOING_TWICE_SEC: ${AUCTIONEER_GOING_TWICE_SEC:-10}
   FRAUD_THRESHOLD: ${FRAUD_THRESHOLD:-0.5}
   FRAUD_WEIGHTS_R1: ${FRAUD_WEIGHTS_R1:-0.35}
   FRAUD_WEIGHTS_R2: ${FRAUD_WEIGHTS_R2:-0.2}
   FRAUD_WEIGHTS_R3: ${FRAUD_WEIGHTS_R3:-0.15}
   FRAUD_WEIGHTS_R4: ${FRAUD_WEIGHTS_R4:-0.1}
   FRAUD_WEIGHTS_R5: ${FRAUD_WEIGHTS_R5:-0.2}
+  FRAUD_R2_MIN_AUCTIONS: ${FRAUD_R2_MIN_AUCTIONS:-3}
+  FRAUD_R2_MAX_WIN_RATE: ${FRAUD_R2_MAX_WIN_RATE:-0.1}
+  FRAUD_R3_MIN_BIDS: ${FRAUD_R3_MIN_BIDS:-4}
+  FRAUD_R3_MIN_INCREMENT_SHARE: ${FRAUD_R3_MIN_INCREMENT_SHARE:-0.8}
+  FRAUD_R3_MAX_MEDIAN_DELAY_SEC: ${FRAUD_R3_MAX_MEDIAN_DELAY_SEC:-3}
+  FRAUD_R4_WITHIN_INCREMENTS: ${FRAUD_R4_WITHIN_INCREMENTS:-1}
+  FRAUD_R5_MAX_ACCOUNT_AGE_MIN: ${FRAUD_R5_MAX_ACCOUNT_AGE_MIN:-60}
+  FRAUD_R5_MIN_BIDS: ${FRAUD_R5_MIN_BIDS:-10}
+  FRAUD_R5_WINDOW_MIN: ${FRAUD_R5_WINDOW_MIN:-5}
   PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
   STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
   STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+  STRIPE_BASE_URL: ${STRIPE_BASE_URL:-https://api.stripe.com}
   OFFER_TTL_SEC: ${OFFER_TTL_SEC:-300}
   SMTP_HOST: ${SMTP_HOST:-mailpit}
   SMTP_PORT: ${SMTP_PORT:-1025}
+  SMTP_FROM: ${SMTP_FROM:-AuctionVerse <auctionverse@auctionverse.test>}
+  PLATFORM_FEE_CENTS: ${PLATFORM_FEE_CENTS:-0}
   ENABLE_TEST_ENDPOINTS: ${ENABLE_TEST_ENDPOINTS:-true}
   UPLOAD_DIR: /uploads
 
@@ -183,6 +198,41 @@ services:
         condition: service_healthy
       api-2:
         condition: service_healthy
+
+  # ---- Compose profile `test` (P7.1) ----------------------------------------------------------
+  # A separate PostgreSQL and Redis for the API integration tests, so they never touch dev data
+  # (EC-P7-02). Not started by a plain `docker compose up`.
+  #   npm run test:integration:up      start them
+  #   npm run test:integration         run the suite (migrates + seeds the test database itself)
+  #   npm run test:integration:down    remove them
+  postgres-test:
+    profiles: ['test']
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: auction
+      POSTGRES_PASSWORD: auction
+      POSTGRES_DB: auctionverse_test
+    ports:
+      - '${TEST_POSTGRES_PORT:-55432}:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U auction -d auctionverse_test']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis-test:
+    profiles: ['test']
+    image: redis:7-alpine
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    ports:
+      - '${TEST_REDIS_PORT:-56379}:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
 volumes:
   pgdata:

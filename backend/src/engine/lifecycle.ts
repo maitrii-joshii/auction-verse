@@ -27,6 +27,8 @@ export interface LifecycleDeps {
   queues: JobQueues;
   logger: Logger;
   maxExtensions: number;
+  goingOnceSec: number;
+  goingTwiceSec: number;
 }
 
 /** Auction start / close, both idempotent under the auction row lock (§7.2, K5). */
@@ -36,6 +38,7 @@ export class Lifecycle {
   async startAuction(auctionId: number): Promise<StartResult> {
     const { prisma, queues, publisher, logger } = this.deps;
     let endsAtMs = 0;
+    let startedVersion = 0;
     const result = await prisma.$transaction(async (tx): Promise<StartResult> => {
       await tx.$queryRaw`SELECT id FROM auctions WHERE id = ${auctionId} FOR UPDATE`;
       const a = await tx.auction.findUnique({ where: { id: auctionId } });
@@ -47,11 +50,14 @@ export class Lifecycle {
         data: { status: 'LIVE', version: a.version + 1 },
       });
       endsAtMs = a.endsAt.getTime();
+      startedVersion = a.version + 1;
       return { kind: 'started' };
     }, TX_OPTIONS);
 
     if (result.kind === 'started') {
-      await queues.scheduleClose(auctionId, endsAtMs, await dbNow(prisma));
+      const now = await dbNow(prisma);
+      await queues.scheduleClose(auctionId, endsAtMs, now);
+      await this.scheduleTicks(auctionId, startedVersion, endsAtMs, now);
       try {
         const view = await loadAuctionView(prisma, auctionId, this.deps.maxExtensions);
         if (view) publisher.auctionUpdate(toUpdateEvent(view, []));
@@ -121,11 +127,51 @@ export class Lifecycle {
     return result;
   }
 
-  /** Deterministic job IDs make this safe to repeat (EC-P2-05). Payment/relist jobs come in P6. */
+  /**
+   * Deterministic job IDs make this safe to repeat (EC-P2-05). A SOLD auction starts the payment flow
+   * (P6.3); a NO_BIDS / RESERVE_NOT_MET auction enqueues the relisting suggestion (P6.4).
+   */
   async enqueueFollowUps(auctionId: number, version: number): Promise<void> {
-    await Promise.all([
+    const auction = await this.deps.prisma.auction.findUnique({
+      where: { id: auctionId },
+      select: { outcome: true, winnerId: true },
+    });
+    const jobs: Promise<void>[] = [
       this.deps.queues.enqueueAuctioneer({ auctionId, version, type: 'ENDED' }),
       this.deps.queues.enqueueFraudClose(auctionId),
+    ];
+    if (auction?.outcome === 'SOLD' && auction.winnerId !== null) {
+      jobs.push(this.deps.queues.enqueuePaymentStart(auctionId));
+    } else if (auction?.outcome) {
+      jobs.push(this.deps.queues.enqueueRelist(auctionId));
+    }
+    await Promise.all(jobs);
+  }
+
+  /** Schedules both time-based ticks for the current deadline. Duplicate IDs are a no-op. */
+  private async scheduleTicks(
+    auctionId: number,
+    version: number,
+    endsAtMs: number,
+    nowMs: number,
+  ): Promise<void> {
+    await Promise.all([
+      this.deps.queues.scheduleAuctioneerTick(
+        auctionId,
+        'GOING_ONCE',
+        version,
+        endsAtMs,
+        this.deps.goingOnceSec,
+        nowMs,
+      ),
+      this.deps.queues.scheduleAuctioneerTick(
+        auctionId,
+        'GOING_TWICE',
+        version,
+        endsAtMs,
+        this.deps.goingTwiceSec,
+        nowMs,
+      ),
     ]);
   }
 
@@ -138,7 +184,7 @@ export class Lifecycle {
     const now = await dbNow(prisma);
     const live = await prisma.auction.findMany({
       where: { status: 'LIVE', endsAt: { not: null } },
-      select: { id: true, endsAt: true },
+      select: { id: true, endsAt: true, version: true },
     });
     const scheduled = await prisma.auction.findMany({
       where: { status: 'SCHEDULED', startsAt: { not: null } },
@@ -146,6 +192,7 @@ export class Lifecycle {
     });
     await Promise.all([
       ...live.map((a) => queues.scheduleClose(a.id, a.endsAt!.getTime(), now)),
+      ...live.map((a) => this.scheduleTicks(a.id, a.version, a.endsAt!.getTime(), now)),
       ...scheduled.map((a) => queues.scheduleStart(a.id, a.startsAt!.getTime(), now)),
     ]);
     return { scheduled: scheduled.length, live: live.length };

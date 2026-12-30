@@ -7,11 +7,16 @@ import { bullConnection, JobQueues } from './engine/queues';
 import { Lifecycle } from './engine/lifecycle';
 import { createEmitterPublisher } from './worker/emitterPublisher';
 import { startConsumers } from './worker/consumers';
+import { GroqClient } from './ai/groq';
+import { AuctioneerService } from './auctioneer/service';
+import { FraudService } from './fraud/service';
+import { StripeClient } from './payments/stripe';
+import { PaymentService } from './payments/service';
 
 /**
- * Worker process (BullMQ consumers: auction-start, auction-close, plus the auctioneer and
- * fraud-score placeholders; payment comes in P6). Closes and starts auctions, broadcasts through
- * the Redis emitter, and reconciles jobs on startup and every RECONCILE_INTERVAL_SEC (OP-2).
+ * Worker process (BullMQ consumers: auction-start, auction-close, auctioneer and fraud-score;
+ * payment comes in P6). Closes and starts auctions, broadcasts through the Redis emitter, and
+ * reconciles jobs on startup and every RECONCILE_INTERVAL_SEC (OP-2).
  */
 async function main(): Promise<void> {
   const config = loadConfigOrExit();
@@ -30,14 +35,56 @@ async function main(): Promise<void> {
 
   const connection = bullConnection(config.redisUrl);
   const queues = new JobQueues(connection, logger);
+  const publisher = createEmitterPublisher(redis);
   const lifecycle = new Lifecycle({
     prisma,
     queues,
     logger,
-    publisher: createEmitterPublisher(redis),
+    publisher,
     maxExtensions: config.auction.snipeMaxExtensions,
+    goingOnceSec: config.ai.goingOnceSec,
+    goingTwiceSec: config.ai.goingTwiceSec,
   });
-  const workers = startConsumers({ connection, logger, lifecycle, queues, prisma });
+  const groq = new GroqClient({
+    apiKey: config.ai.groqApiKey,
+    baseUrl: config.ai.groqBaseUrl,
+    timeoutMs: config.ai.timeoutMs,
+  });
+  const auctioneer = new AuctioneerService({
+    prisma,
+    groq,
+    publisher,
+    logger,
+    textModel: config.ai.textModel,
+    timeoutMs: config.ai.timeoutMs,
+  });
+  const fraud = new FraudService({ prisma, logger, options: config.fraud });
+  const stripe = new StripeClient({
+    apiKey: config.payments.stripeSecretKey,
+    baseUrl: config.payments.stripeBaseUrl,
+  });
+  const payments = new PaymentService({
+    prisma,
+    stripe,
+    queues,
+    logger,
+    payments: {
+      enabled: config.payments.enabled,
+      offerTtlSec: config.payments.offerTtlSec,
+      publishableKey: config.payments.stripePublishableKey,
+    },
+    comparablesK: config.ai.comparablesK,
+  });
+  const workers = startConsumers({
+    connection,
+    logger,
+    lifecycle,
+    queues,
+    prisma,
+    auctioneer,
+    fraud,
+    payments,
+  });
 
   const reconcile = async () => {
     try {

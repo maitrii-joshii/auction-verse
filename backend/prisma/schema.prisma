@@ -250,6 +250,8 @@ model PaymentAttempt {
   rank                  Int
   stripePaymentIntentId String?              @map("stripe_payment_intent_id")
   status                PaymentAttemptStatus @default(PENDING)
+  // Set when the attempt is OFFERED (rank >= 2): the offer expires at this time (OFFER_TTL_SEC, §7.8).
+  offerExpiresAt        DateTime?            @map("offer_expires_at") @db.Timestamptz(3)
   createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
 
   auction Auction @relation(fields: [auctionId], references: [id])
@@ -257,5 +259,6 @@ model PaymentAttempt {
 
   @@unique([auctionId, rank])
   @@index([bidderId])
+  @@index([status])
   @@map("payment_attempts")
 }

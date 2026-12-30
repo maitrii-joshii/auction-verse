@@ -11,7 +11,12 @@ import { createOpsRouter } from './http/routes/ops';
 import { createAuthRouter } from './http/routes/auth';
 import { createAuctionsRouter } from './http/routes/auctions';
 import { createAuditRouter } from './http/routes/audit';
+import { createListingsRouter } from './http/routes/listings';
+import { createAdminRouter } from './http/routes/admin';
+import { createPaymentsRouter } from './http/routes/payments';
 import type { AuctionService } from './engine/auctionService';
+import type { AdminService } from './admin/adminService';
+import type { PaymentService } from './payments/service';
 
 export interface AppDeps {
   config: Config;
@@ -19,6 +24,8 @@ export interface AppDeps {
   prisma: PrismaClient;
   redis: Redis;
   auctionService: AuctionService;
+  adminService: AdminService;
+  paymentService: PaymentService;
 }
 
 /** Builds the Express app. No listening here, so tests (Supertest, P7) can use it directly. */
@@ -59,6 +66,12 @@ export function createApp(deps: AppDeps): Express {
       maxExtensions: config.auction.snipeMaxExtensions,
     }),
   );
+  // AI listing assistant (P5.2 – P5.3): multipart photos + comparables suggestion.
+  api.use(createListingsRouter({ prisma, auth, config }));
+  // Admin fraud dashboard and actions (P5.9).
+  api.use(createAdminRouter({ auth, service: deps.adminService }));
+  // Payments + offers (P6.1, P6.5): card setup, wallet and next-highest-bidder offers.
+  api.use(createPaymentsRouter({ auth, service: deps.paymentService }));
   // The audit route exists only when the flag is on (EC-P2-18).
   if (config.enableTestEndpoints) api.use(createAuditRouter({ prisma, auth }));
   app.use('/api', api);

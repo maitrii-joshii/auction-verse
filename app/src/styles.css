@@ -481,3 +481,40 @@ label.inline {
   background: #1c2440;
   border-color: #2f3a5e;
 }
+
+/* ---- Wallet (P6) ---- */
+.wallet {
+  max-width: 46rem;
+}
+
+.card-element {
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  max-width: 22rem;
+}
+
+.card-element:empty {
+  display: none;
+}
+
+.offers {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.offers th,
+.offers td {
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.offers .row {
+  display: flex;
+  gap: 0.4rem;
+}
+

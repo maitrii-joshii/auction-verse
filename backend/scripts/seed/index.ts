@@ -25,9 +25,19 @@ async function seedUsers(prisma: PrismaClient, passwordHash: string): Promise<vo
       role: u.role,
       signupIp: u.signupIp,
       passwordHash,
+      paymentMethodId: u.paymentMethodId ?? null,
     })),
     skipDuplicates: true,
   });
+  // Re-running the seed on an existing database refreshes the demo bidders' test cards so the P6
+  // payment demo works without recreating the volume (EC-P0-03).
+  for (const u of DEMO_USERS) {
+    if (!u.paymentMethodId) continue;
+    await prisma.user.updateMany({
+      where: { email: u.email, paymentMethodId: null },
+      data: { paymentMethodId: u.paymentMethodId },
+    });
+  }
   console.log(`users: ${result.count} inserted, ${all.length - result.count} already present`);
 }
 

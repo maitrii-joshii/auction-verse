@@ -7,7 +7,7 @@ import type { Config } from '../config';
 import type { Logger } from '../logger';
 import type { BidService } from '../engine/bidService';
 import { RateLimiter } from '../engine/rateLimit';
-import { roomName, type Publisher } from '../engine/publisher';
+import { roomName, userRoom, type Publisher } from '../engine/publisher';
 import { createHandshakeAuth } from './handshake';
 import { registerHandlers } from './handlers';
 
@@ -58,6 +58,8 @@ export function createGateway(deps: GatewayDeps): Gateway {
   setInterval(() => limiter.sweep(), 60_000).unref();
 
   io.on('connection', (socket) => {
+    // Used by the admin suspension flow to disconnect this user on every instance (P5).
+    void socket.join(userRoom(socket.data.user.id));
     registerHandlers(socket, {
       prisma,
       logger,
@@ -71,6 +73,9 @@ export function createGateway(deps: GatewayDeps): Gateway {
   const publisher: Publisher = {
     auctionUpdate: (event) => void io.to(roomName(event.auctionId)).emit('auction:update', event),
     auctionEnded: (event) => void io.to(roomName(event.auctionId)).emit('auction:ended', event),
+    auctioneerSay: (event) => void io.to(roomName(event.auctionId)).emit('auctioneer:say', event),
+    bidCancelled: (event) => void io.to(roomName(event.auctionId)).emit('bid:cancelled', event),
+    disconnectUser: (userId) => io.in(userRoom(userId)).disconnectSockets(true),
   };
 
   return {

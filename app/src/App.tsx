@@ -10,6 +10,7 @@ import { AuctionRoom } from './pages/AuctionRoom';
 import { SellerListings } from './pages/SellerListings';
 import { SellerNew } from './pages/SellerNew';
 import { AdminFraud } from './pages/AdminFraud';
+import { Wallet } from './pages/Wallet';
 
 /**
  * The whole SPA (P4.1): a thin React Router app. Providers connect auth (JWT), the shared Socket.IO
@@ -27,6 +28,9 @@ export function App() {
                 <Route element={<AppLayout />}>
                   <Route path="/auctions" element={<Auctions />} />
                   <Route path="/auctions/:id" element={<AuctionRoom />} />
+                  <Route element={<RequireRole roles={['BIDDER']} />}>
+                    <Route path="/wallet" element={<Wallet />} />
+                  </Route>
                   <Route element={<RequireRole roles={['SELLER', 'ADMIN']} />}>
                     <Route path="/seller/listings" element={<SellerListings />} />
                     <Route path="/seller/new" element={<SellerNew />} />

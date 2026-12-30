@@ -1,28 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, apiFetch } from '../lib/api';
+import type { AdminFraudAlert, AdminFraudSignal } from '../lib/types';
 
 /**
- * `/admin/fraud`: skeleton for the fraud dashboard (P4.7). The list and the actions are wired to the
- * admin endpoints documented in §6.1; they light up when Phase 5 adds `/admin/fraud-alerts`,
- * `/admin/bids/:id/cancel`, `/admin/users/:id/suspend` and `/admin/fraud-alerts/:id/dismiss`.
+ * `/admin/fraud` (P5.9, EV-P5-24): OPEN alerts with score, signals and a plain-language explanation,
+ * plus the admin actions: cancel the user's latest bid (LIVE auctions only), suspend/reinstate the
+ * account and dismiss the alert.
  */
-
-interface FraudAlert {
-  id: number;
-  userId: number;
-  auctionId: number | null;
-  score: number;
-  status: string;
-  explanation: string | null;
-  /** P5 fills these so the table can name the user/auction and cancel the leading bid. */
-  userName?: string;
-  auctionTitle?: string;
-  leadingBidId?: number | null;
-}
-
 export function AdminFraud() {
-  const [alerts, setAlerts] = useState<FraudAlert[]>([]);
+  const [alerts, setAlerts] = useState<AdminFraudAlert[]>([]);
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -30,13 +17,12 @@ export function AdminFraud() {
 
   const load = useCallback(async () => {
     try {
-      const res = await apiFetch<{ alerts: FraudAlert[] }>('/admin/fraud-alerts');
+      const res = await apiFetch<{ alerts: AdminFraudAlert[] }>('/admin/fraud-alerts');
       setAlerts(res.alerts);
       setUnavailable(false);
       setError(null);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
-        // Endpoint not built yet (P5). Keep the page as a placeholder.
         setUnavailable(true);
         setAlerts([]);
       } else {
@@ -76,8 +62,8 @@ export function AdminFraud() {
       {unavailable && (
         <section className="panel">
           <p className="muted">
-            The fraud dashboard is a Phase 4 skeleton. Alerts, explanations and the admin actions
-            (cancel bid, suspend, dismiss) are connected in Phase 5.
+            The fraud dashboard could not find <code>/api/admin/fraud-alerts</code>. Check that the
+            API is running with the P5 build.
           </p>
         </section>
       )}
@@ -94,6 +80,7 @@ export function AdminFraud() {
               <th>User</th>
               <th>Auction</th>
               <th>Score</th>
+              <th>Signals</th>
               <th>Explanation</th>
               <th>Actions</th>
             </tr>
@@ -101,7 +88,7 @@ export function AdminFraud() {
           <tbody>
             {alerts.map((a) => (
               <tr key={a.id}>
-                <td>{a.userName ?? `#${a.userId}`}</td>
+                <td>{a.userName}</td>
                 <td>
                   {a.auctionId === null ? (
                     '—'
@@ -112,9 +99,10 @@ export function AdminFraud() {
                   )}
                 </td>
                 <td>{a.score.toFixed(2)}</td>
-                <td className="explanation">{a.explanation ?? '—'}</td>
+                <td className="signals">{signalText(a.signals)}</td>
+                <td className="explanation">{a.explanation}</td>
                 <td className="row">
-                  {a.leadingBidId != null && (
+                  {a.leadingBidId != null && a.auctionStatus === 'LIVE' && (
                     <button
                       type="button"
                       disabled={busyId === a.id}
@@ -127,18 +115,32 @@ export function AdminFraud() {
                       Cancel bid
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="danger"
-                    disabled={busyId === a.id}
-                    onClick={() =>
-                      void act(a.id, () =>
-                        apiFetch(`/admin/users/${a.userId}/suspend`, { method: 'POST' }),
-                      )
-                    }
-                  >
-                    Suspend
-                  </button>
+                  {a.userStatus === 'SUSPENDED' ? (
+                    <button
+                      type="button"
+                      disabled={busyId === a.id}
+                      onClick={() =>
+                        void act(a.id, () =>
+                          apiFetch(`/admin/users/${a.userId}/reinstate`, { method: 'POST' }),
+                        )
+                      }
+                    >
+                      Reinstate
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="danger"
+                      disabled={busyId === a.id}
+                      onClick={() =>
+                        void act(a.id, () =>
+                          apiFetch(`/admin/users/${a.userId}/suspend`, { method: 'POST' }),
+                        )
+                      }
+                    >
+                      Suspend
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busyId === a.id}
@@ -158,4 +160,10 @@ export function AdminFraud() {
       )}
     </div>
   );
+}
+
+/** Compact list of the rules that fired, e.g. "R1 (0.35), R5 (0.20)". */
+function signalText(signals: AdminFraudSignal[]): string {
+  if (!signals || signals.length === 0) return '—';
+  return signals.map((s) => `${s.rule} (${s.weight.toFixed(2)})`).join(', ');
 }

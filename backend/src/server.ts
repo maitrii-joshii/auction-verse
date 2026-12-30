@@ -7,6 +7,10 @@ import { createApp } from './app';
 import { bullConnection, JobQueues } from './engine/queues';
 import { BidService } from './engine/bidService';
 import { AuctionService } from './engine/auctionService';
+import { AdminService } from './admin/adminService';
+import { StripeClient } from './payments/stripe';
+import { PaymentService } from './payments/service';
+import type { Publisher } from './engine/publisher';
 import { createGateway } from './realtime/gateway';
 
 async function main(): Promise<void> {
@@ -23,13 +27,16 @@ async function main(): Promise<void> {
   const queues = new JobQueues(bullConnection(config.redisUrl), logger);
   const auctionService = new AuctionService(prisma, queues, config.auction.defaultDurationSec);
 
-  const app = createApp({ config, logger, prisma, redis, auctionService });
-  const server = http.createServer(app);
-
-  // Socket.IO shares the HTTP server; the bid engine publishes through its Redis-backed rooms.
-  // The gateway needs the engine and the engine needs the gateway's publisher, so the publisher
-  // is resolved lazily.
+  // The gateway is created after the services, but the services publish through these lazy
+  // delegates so both directions can share one publisher.
   const publisherRef: { current?: ReturnType<typeof createGateway>['publisher'] } = {};
+  const publisher: Publisher = {
+    auctionUpdate: (e) => publisherRef.current?.auctionUpdate(e),
+    auctionEnded: (e) => publisherRef.current?.auctionEnded(e),
+    auctioneerSay: (e) => publisherRef.current?.auctioneerSay(e),
+    bidCancelled: (e) => publisherRef.current?.bidCancelled(e),
+    disconnectUser: (userId) => publisherRef.current?.disconnectUser(userId),
+  };
   const bidService = new BidService({
     prisma,
     queues,
@@ -37,11 +44,45 @@ async function main(): Promise<void> {
     instanceId: config.instanceId,
     snipeWindowMs: config.auction.snipeWindowSec * 1000,
     snipeMaxExtensions: config.auction.snipeMaxExtensions,
-    publisher: {
-      auctionUpdate: (e) => publisherRef.current?.auctionUpdate(e),
-      auctionEnded: (e) => publisherRef.current?.auctionEnded(e),
-    },
+    goingOnceSec: config.ai.goingOnceSec,
+    goingTwiceSec: config.ai.goingTwiceSec,
+    paymentsEnabled: config.payments.enabled,
+    publisher,
   });
+  const adminService = new AdminService({
+    prisma,
+    queues,
+    publisher,
+    logger,
+    maxExtensions: config.auction.snipeMaxExtensions,
+  });
+  const stripe = new StripeClient({
+    apiKey: config.payments.stripeSecretKey,
+    baseUrl: config.payments.stripeBaseUrl,
+  });
+  const paymentService = new PaymentService({
+    prisma,
+    stripe,
+    queues,
+    logger,
+    payments: {
+      enabled: config.payments.enabled,
+      offerTtlSec: config.payments.offerTtlSec,
+      publishableKey: config.payments.stripePublishableKey,
+    },
+    comparablesK: config.ai.comparablesK,
+  });
+
+  const app = createApp({
+    config,
+    logger,
+    prisma,
+    redis,
+    auctionService,
+    adminService,
+    paymentService,
+  });
+  const server = http.createServer(app);
   const gateway = createGateway({ httpServer: server, config, logger, prisma, redis, bidService });
   publisherRef.current = gateway.publisher;
 

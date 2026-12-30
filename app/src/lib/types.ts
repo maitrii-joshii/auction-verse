@@ -109,3 +109,82 @@ export interface AuctioneerSay {
   eventVersion?: number;
   source?: 'LLM' | 'TEMPLATE';
 }
+
+/** One sold-item comparable returned by the listing assistant (P5.3). */
+export interface ListingComparable {
+  id: number;
+  title: string;
+  category: string;
+  soldPrice: number;
+  similarity: number;
+}
+
+export interface ListingDraft {
+  title: string;
+  description: string;
+  category: string;
+  keywords: string[];
+}
+
+/** Response of POST /listings/draft. */
+export interface ListingDraftResponse {
+  draft: ListingDraft;
+  imageUrls: string[];
+  suggestions: {
+    source: 'AI' | 'FALLBACK';
+    startingPrice: number | null;
+    comparables: ListingComparable[];
+  };
+}
+
+export interface AdminFraudSignal {
+  rule: string;
+  value: number;
+  threshold: number;
+  weight: number;
+  detail: string;
+}
+
+export interface AdminFraudAlert {
+  id: number;
+  userId: number;
+  userName: string;
+  userStatus: UserStatus;
+  auctionId: number | null;
+  auctionTitle: string | null;
+  auctionStatus: AuctionStatus | null;
+  score: number;
+  signals: AdminFraudSignal[];
+  explanation: string;
+  status: string;
+  createdAt: string;
+  leadingBidId: number | null;
+}
+
+/** One live next-highest-bidder offer (P6.3, P6.5). */
+export interface WalletOffer {
+  id: number;
+  auctionId: number;
+  auctionTitle: string;
+  amount: number;
+  rank: number;
+  offerExpiresAt: string | null;
+  createdAt: string;
+}
+
+/** Response of GET /wallet. */
+export interface WalletView {
+  paymentsEnabled: boolean;
+  hasCard: boolean;
+  cardFingerprint: string | null;
+  offers: WalletOffer[];
+}
+
+/** Response of POST /payments/setup-intent. */
+export interface SetupIntentResult {
+  available: boolean;
+  reason?: 'PAYMENTS_DISABLED' | 'STRIPE_NOT_CONFIGURED' | 'STRIPE_ERROR';
+  setupIntentId?: string;
+  clientSecret?: string | null;
+  publishableKey?: string;
+}

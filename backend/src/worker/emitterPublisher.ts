@@ -1,6 +1,6 @@
 import { Emitter } from '@socket.io/redis-emitter';
 import type { Redis } from 'ioredis';
-import { roomName, type Publisher } from '../engine/publisher';
+import { roomName, userRoom, type Publisher } from '../engine/publisher';
 
 /**
  * Publisher for the worker process: it has no Socket.IO server, so it publishes through
@@ -13,5 +13,10 @@ export function createEmitterPublisher(redis: Redis): Publisher {
       void emitter.to(roomName(event.auctionId)).emit('auction:update', event),
     auctionEnded: (event) =>
       void emitter.to(roomName(event.auctionId)).emit('auction:ended', event),
+    auctioneerSay: (event) =>
+      void emitter.to(roomName(event.auctionId)).emit('auctioneer:say', event),
+    bidCancelled: (event) =>
+      void emitter.to(roomName(event.auctionId)).emit('bid:cancelled', event),
+    disconnectUser: (userId) => emitter.in(userRoom(userId)).disconnectSockets(true),
   };
 }

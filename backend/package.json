@@ -17,7 +17,11 @@
     "seed:prod": "node dist/scripts/seed/index.js",
     "p2check": "tsx scripts/p2check/index.ts",
     "p2check:failover": "tsx scripts/p2check/failover.ts",
-    "test": "vitest run"
+    "bots": "tsx scripts/bots/index.ts",
+    "load-test": "tsx scripts/bots/loadTest.ts",
+    "fraud-test": "tsx scripts/fraudTest/index.ts",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",
@@ -29,6 +33,7 @@
     "helmet": "^8.3.1",
     "ioredis": "^5.11.1",
     "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0",
     "pino": "^9.14.0",
     "pino-http": "^10.5.0",
     "prisma": "6.19.3",
@@ -39,8 +44,11 @@
     "@types/bcrypt": "^5.0.2",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
+    "@types/multer": "^1.4.13",
     "@types/node": "^20.19.43",
+    "@types/supertest": "^7.2.1",
     "socket.io-client": "^4.8.4",
+    "supertest": "^7.3.2",
     "tsx": "^4.23.18",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7"

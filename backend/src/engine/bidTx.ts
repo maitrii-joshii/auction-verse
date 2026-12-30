@@ -38,6 +38,8 @@ export interface TxConfig {
   instanceId: string;
   snipeWindowMs: number;
   snipeMaxExtensions: number;
+  /** When true, a bidder without a saved card is rejected (P6.2). */
+  paymentsEnabled: boolean;
 }
 
 // Under load many transactions wait for a pooled connection and for the row lock; the Prisma
@@ -152,7 +154,7 @@ export async function bidTransaction(
     const auction = await tx.auction.findUniqueOrThrow({ where: { id: req.auctionId } });
     const bidder = await tx.user.findUnique({
       where: { id: req.bidderId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, paymentMethodId: true },
     });
     const bidRows = await tx.bid.findMany({
       where: { auctionId: req.auctionId, status: 'VALID' },
@@ -187,11 +189,16 @@ export async function bidTransaction(
             amount: m.maxAmount,
             setAt: m.setAt.getTime(),
           })),
-          bidder,
+          bidder: {
+            id: bidder.id,
+            status: bidder.status,
+            hasPaymentMethod: bidder.paymentMethodId !== null,
+          },
           action: { type: req.kind, amount: req.amount },
           now: nowMs,
           snipeWindowMs: cfg.snipeWindowMs,
           snipeMaxExtensions: cfg.snipeMaxExtensions,
+          paymentsEnabled: cfg.paymentsEnabled,
         })
       : { accepted: false, reason: 'USER_SUSPENDED' };
 

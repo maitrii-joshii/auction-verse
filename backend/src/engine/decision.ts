@@ -22,7 +22,8 @@ export type EngineRejectionReason =
   | 'INVALID_TIMESTAMP'
   | 'BELOW_MINIMUM'
   | 'ALREADY_LEADING'
-  | 'MAX_BID_NOT_RAISED';
+  | 'MAX_BID_NOT_RAISED'
+  | 'CARD_REQUIRED';
 
 export interface LockedAuction {
   status: 'DRAFT' | 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
@@ -42,12 +43,14 @@ export interface DecisionInput {
   bids: Bid[];
   /** Active max bids. */
   maxBids: MaxBid[];
-  bidder: { id: number; status: 'ACTIVE' | 'SUSPENDED' };
+  bidder: { id: number; status: 'ACTIVE' | 'SUSPENDED'; hasPaymentMethod?: boolean };
   action: Pick<BidAction, 'type' | 'amount'>;
   /** Database clock, epoch ms. */
   now: number;
   snipeWindowMs: number;
   snipeMaxExtensions: number;
+  /** When true (PAYMENTS_ENABLED), a bidder without a saved card is rejected (P6.2, EC-P6-01). */
+  paymentsEnabled?: boolean;
 }
 
 export interface NewBidRow {
@@ -80,6 +83,10 @@ export function decideBid(input: DecisionInput): Decision {
   }
   if (bidder.status !== 'ACTIVE') return { accepted: false, reason: 'USER_SUSPENDED' };
   if (bidder.id === auction.sellerId) return { accepted: false, reason: 'OWN_AUCTION' };
+  // Card before bidding (P6.2, EC-P6-01): with payments enabled a bidder must have a saved card.
+  if (input.paymentsEnabled === true && bidder.hasPaymentMethod !== true) {
+    return { accepted: false, reason: 'CARD_REQUIRED' };
+  }
 
   const state: AuctionState = {
     startingPrice: auction.startingPrice,
