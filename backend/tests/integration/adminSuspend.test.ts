@@ -29,6 +29,8 @@ describe('admin suspend, reinstate and dismiss (EV-P5-23)', () => {
     await placeBid(h, id, EMAILS.bidder1, 1_000);
     await placeBid(h, id, EMAILS.bidder2, 5_000, 'MAX');
     const suspendedId = await userId(h, EMAILS.bidder2);
+    // A suspended user cannot log in, so the token must be issued before the suspension.
+    const suspendedToken = await tokenFor(h, EMAILS.bidder2);
     expect((await row(id)).leaderId).toBe(suspendedId);
     h.publisher.updates.length = 0;
 
@@ -49,7 +51,7 @@ describe('admin suspend, reinstate and dismiss (EV-P5-23)', () => {
     });
     const me = await request(h.app)
       .get('/api/me')
-      .set(...auth(await tokenFor(h, EMAILS.bidder2)));
+      .set(...auth(suspendedToken));
     expect(me.status).toBe(403);
   });
 

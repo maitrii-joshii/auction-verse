@@ -22,6 +22,15 @@ export class RecordingPublisher implements Publisher {
   cancelled: BidCancelledEvent[] = [];
   disconnected: number[] = [];
 
+  /** Forgets everything recorded so far, so each test only sees its own broadcasts. */
+  reset(): void {
+    this.updates.length = 0;
+    this.ended.length = 0;
+    this.said.length = 0;
+    this.cancelled.length = 0;
+    this.disconnected.length = 0;
+  }
+
   auctionUpdate(event: AuctionUpdateEvent): void {
     this.updates.push(event);
   }
@@ -49,6 +58,16 @@ export class FakeStripe implements StripeGateway {
   readonly charges: ChargeInput[] = [];
   private readonly byKey = new Map<string, StripeChargeResult>();
   private customers = 0;
+
+  /**
+   * Clears recorded charges and the idempotency cache. The database ids restart at 1 for every test,
+   * so a stale `payment_attempt:1` key would otherwise replay an earlier test's result.
+   */
+  reset(): void {
+    this.charges.length = 0;
+    this.byKey.clear();
+    this.customers = 0;
+  }
 
   async createCustomer(): Promise<StripeCustomer> {
     this.customers += 1;

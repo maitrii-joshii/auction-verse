@@ -136,8 +136,15 @@ export async function createHarness(): Promise<Harness> {
  * Resets everything the tests change (P7.1): auctions and everything hanging off them, Redis (queues),
  * and the users' status and cards. The seeded users, bots and sold items stay.
  */
-export async function resetState(deps: { prisma: PrismaClient; redis: Redis }): Promise<void> {
+export async function resetState(deps: {
+  prisma: PrismaClient;
+  redis: Redis;
+  publisher?: RecordingPublisher;
+  stripe?: FakeStripe;
+}): Promise<void> {
   const { prisma, redis } = deps;
+  deps.publisher?.reset();
+  deps.stripe?.reset();
   await prisma.$executeRawUnsafe(
     'TRUNCATE TABLE payment_attempts, fraud_alerts, announcements, bid_receipts, max_bids, bids, auctions RESTART IDENTITY CASCADE',
   );
