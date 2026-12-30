@@ -4,9 +4,18 @@
  * card + `confirmCardSetup`). When there is no publishable key the page never loads it.
  */
 
+export interface StripeCardChangeEvent {
+  error?: { message?: string };
+  complete: boolean;
+}
+
 export interface StripeCardElement {
   mount(element: HTMLElement): void;
   destroy(): void;
+  clear(): void;
+  /** `ready` fires once the element is mounted and usable; `change` reports validation state. */
+  on(event: 'ready', handler: () => void): void;
+  on(event: 'change', handler: (event: StripeCardChangeEvent) => void): void;
 }
 
 export interface StripeElements {

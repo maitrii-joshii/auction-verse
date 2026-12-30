@@ -35,6 +35,7 @@ function parseId(raw: unknown): number {
  *  - GET    /auctions/:id            snapshot (never contains the reserve amount)
  *  - GET    /auctions/:id/bids       bid history (aliases only)
  *  - GET    /seller/auctions         the seller's own listings (includes their reserve)
+ *  - GET    /bidder/auctions         the bidder's own auctions (bid on / won)
  */
 export function createAuctionsRouter(deps: {
   prisma: PrismaClient;
@@ -85,6 +86,32 @@ export function createAuctionsRouter(deps: {
         durationSec: a.durationSec,
       })),
     });
+  });
+
+  // A bidder's own history: every auction they placed a valid bid on, plus the items sold to them.
+  // Only the requesting bidder's own highest bid is included; other bidders stay aliased (P4.7).
+  router.get('/bidder/auctions', auth.requireAuth, auth.requireRole('BIDDER'), async (req, res) => {
+    const userId = req.user!.id;
+    const rows = await prisma.auction.findMany({
+      where: {
+        OR: [{ bids: { some: { bidderId: userId, status: 'VALID' } } }, { winnerId: userId }],
+      },
+      orderBy: { createdAt: 'desc' },
+      include: PEOPLE,
+    });
+    const serverNow = await dbNow(prisma);
+    const myBids = await prisma.bid.groupBy({
+      by: ['auctionId'],
+      where: { bidderId: userId, status: 'VALID' },
+      _max: { amount: true },
+    });
+    const myHighest = new Map(myBids.map((b) => [b.auctionId, b._max.amount ?? null]));
+    const auctions = rows.map((a) => ({
+      ...toAuctionView(a, { maxExtensions, serverNow }),
+      won: a.winnerId === userId && a.outcome === 'SOLD',
+      myHighestBid: myHighest.get(a.id) ?? null,
+    }));
+    res.json({ auctions, won: auctions.filter((a) => a.won) });
   });
 
   router.get('/auctions', auth.requireAuth, async (req, res) => {

@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { EmailJob } from './contract';
 import {
   invoiceEmail,
+  offerEmail,
   payoutEmail,
   relistEmail,
   winnerEmail,
@@ -85,6 +86,16 @@ export async function renderEmail(
           salePrice: attempt.amount,
           platformFeeCents: opts.platformFeeCents,
           winnerName: attempt.bidder.displayName,
+        }),
+      };
+    case 'OFFER':
+      return {
+        to: attempt.bidder.email,
+        content: offerEmail({
+          auctionTitle: auction.title,
+          bidderName: attempt.bidder.displayName,
+          amount: attempt.amount,
+          expiresAt: attempt.offerExpiresAt?.toISOString() ?? null,
         }),
       };
   }

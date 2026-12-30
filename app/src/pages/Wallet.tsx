@@ -2,8 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../lib/api';
 import { formatCents, formatTime } from '../lib/format';
-import { getStripe, loadStripeJs, type StripeCardElement } from '../lib/stripe';
-import type { SetupIntentResult, WalletOffer, WalletView } from '../lib/types';
+import { Countdown } from '../components/Countdown';
+import {
+  getStripe,
+  loadStripeJs,
+  type StripeCardElement,
+  type StripeInstance,
+} from '../lib/stripe';
+import type { SetupIntentResult, WalletAttempt, WalletOffer, WalletView } from '../lib/types';
 
 /**
  * `/wallet` (P6.1, P6.5): save a card through Stripe Elements and answer pending next-highest-bidder
@@ -18,8 +24,12 @@ export function Wallet() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [cardBusy, setCardBusy] = useState(false);
   const [saveState, setSaveState] = useState<string | null>(null);
+  const [cardReady, setCardReady] = useState(false);
+  const [cardError, setCardError] = useState<string | null>(null);
   const cardMount = useRef<HTMLDivElement | null>(null);
   const cardElement = useRef<StripeCardElement | null>(null);
+  const stripeRef = useRef<StripeInstance | null>(null);
+  const clientSecretRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -32,38 +42,90 @@ export function Wallet() {
 
   useEffect(() => {
     void load();
+    // Poll so a new offer (or a status change) appears without a manual refresh.
+    const id = window.setInterval(() => void load(), 10_000);
+    return () => window.clearInterval(id);
   }, [load]);
 
-  async function onSaveCard() {
-    setError(null);
-    setNotice(null);
-    setSaveState(null);
-    setCardBusy(true);
+  /**
+   * Creates a fresh SetupIntent (which also returns the publishable key) and stores the Stripe
+   * instance. Returns false and records a message when payments/Stripe are unavailable.
+   */
+  const createIntent = useCallback(async (): Promise<boolean> => {
     try {
-      const intent = await apiFetch<SetupIntentResult>('/payments/setup-intent', { method: 'POST' });
-      if (!intent.available || !intent.clientSecret || !intent.publishableKey) {
-        setNotice(
-          intent.reason === 'PAYMENTS_DISABLED'
+      const res = await apiFetch<SetupIntentResult>('/payments/setup-intent', { method: 'POST' });
+      if (!res.available || !res.clientSecret || !res.publishableKey) {
+        setCardError(
+          res.reason === 'PAYMENTS_DISABLED'
             ? 'Payments are disabled on this server (PAYMENTS_ENABLED=false).'
             : 'No Stripe test key is configured, so card setup is unavailable.',
         );
-        return;
+        return false;
       }
+      clientSecretRef.current = res.clientSecret;
+      stripeRef.current = getStripe(res.publishableKey);
+      return true;
+    } catch (e) {
+      setCardError(e instanceof Error ? e.message : 'Could not start card setup');
+      return false;
+    }
+  }, []);
 
-      await loadStripeJs();
-      const stripe = getStripe(intent.publishableKey);
-      const elements = stripe.elements();
-      if (!cardElement.current && cardMount.current) {
-        cardElement.current = elements.create('card');
-        cardElement.current.mount(cardMount.current);
+  // Mount the card element as soon as payments are enabled, and only enable Save once the element
+  // has emitted `ready`. Calling confirmCardSetup before `ready` throws "the Element you are
+  // attempting to use is mounted and the ready event has been emitted".
+  useEffect(() => {
+    if (!wallet?.paymentsEnabled) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        await loadStripeJs();
+        if (cancelled) return;
+        const ok = await createIntent();
+        if (cancelled || !ok || !stripeRef.current || !cardMount.current) return;
+        const element = stripeRef.current.elements().create('card', { hidePostalCode: true });
+        element.on('ready', () => setCardReady(true));
+        element.on('change', (event) => setCardError(event.error?.message ?? null));
+        element.mount(cardMount.current);
+        cardElement.current = element;
+      } catch (e) {
+        if (!cancelled)
+          setCardError(e instanceof Error ? e.message : 'Could not load the card form');
       }
-      if (!cardElement.current) throw new Error('Card element could not be created');
+    })();
+    return () => {
+      cancelled = true;
+      cardElement.current?.destroy();
+      cardElement.current = null;
+      setCardReady(false);
+    };
+  }, [wallet?.paymentsEnabled, createIntent]);
 
-      const result = await stripe.confirmCardSetup(intent.clientSecret, {
-        payment_method: { card: cardElement.current },
+  async function onSaveCard() {
+    const element = cardElement.current;
+    const stripe = stripeRef.current;
+    if (!element || !stripe || !cardReady) {
+      setCardError('The card form is still loading. Please wait a moment and try again.');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setSaveState(null);
+    setCardError(null);
+    setCardBusy(true);
+    try {
+      if (!clientSecretRef.current && !(await createIntent())) return;
+      const clientSecret = clientSecretRef.current;
+      if (!clientSecret) return;
+
+      const result = await stripe.confirmCardSetup(clientSecret, {
+        payment_method: { card: element },
       });
       if (result.error) {
         setSaveState(result.error.message ?? 'Card setup failed');
+        // A failed confirm consumes the intent; get a fresh one so the next attempt works.
+        clientSecretRef.current = null;
+        await createIntent();
         return;
       }
       if (result.setupIntent) {
@@ -72,8 +134,9 @@ export function Wallet() {
           body: { setupIntentId: result.setupIntent.id },
         });
         setNotice('Card saved. You can bid on card-required auctions now.');
-        cardElement.current?.destroy();
-        cardElement.current = null;
+        element.clear();
+        clientSecretRef.current = null;
+        await createIntent();
         await load();
       }
     } catch (e) {
@@ -124,16 +187,39 @@ export function Wallet() {
               ) : (
                 <strong className="muted">No card saved</strong>
               )}
-              {wallet.cardFingerprint && (
-                <span className="muted"> · fingerprint {wallet.cardFingerprint}</span>
+              {wallet.cardBrand && wallet.cardLast4 && (
+                <span className="muted">
+                  {' '}
+                  · {wallet.cardBrand} •••• {wallet.cardLast4}
+                </span>
               )}
             </p>
 
-            <div ref={cardMount} className="card-element" />
-            {saveState && <p className="error">{saveState}</p>}
-            <button type="button" onClick={() => void onSaveCard()} disabled={cardBusy}>
-              {cardBusy ? 'Working…' : wallet.hasCard ? 'Replace card' : 'Save card'}
-            </button>
+            {wallet.paymentsEnabled ? (
+              <>
+                <label>
+                  Card details
+                  <div ref={cardMount} className="card-element" />
+                </label>
+                {cardError && <p className="error">{cardError}</p>}
+                {saveState && <p className="error">{saveState}</p>}
+                <button
+                  type="button"
+                  onClick={() => void onSaveCard()}
+                  disabled={cardBusy || !cardReady}
+                >
+                  {cardBusy
+                    ? 'Working…'
+                    : !cardReady
+                      ? 'Loading card form…'
+                      : wallet.hasCard
+                        ? 'Replace card'
+                        : 'Save card'}
+                </button>
+              </>
+            ) : (
+              <p className="muted">Card setup is unavailable while payments are disabled.</p>
+            )}
           </section>
 
           <section className="panel">
@@ -157,7 +243,16 @@ export function Wallet() {
                         <Link to={`/auctions/${o.auctionId}`}>{o.auctionTitle}</Link>
                       </td>
                       <td>{formatCents(o.amount)}</td>
-                      <td>{o.offerExpiresAt ? formatTime(o.offerExpiresAt) : '—'}</td>
+                      <td>
+                        {o.offerExpiresAt ? (
+                          <>
+                            <Countdown endsAt={o.offerExpiresAt} />{' '}
+                            <span className="muted">({formatTime(o.offerExpiresAt)})</span>
+                          </>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
                       <td className="row">
                         <button
                           type="button"
@@ -180,8 +275,62 @@ export function Wallet() {
               </table>
             )}
           </section>
+
+          <section className="panel">
+            <h2>Recent activity</h2>
+            {wallet.history.length === 0 ? (
+              <p className="muted">No payment activity yet.</p>
+            ) : (
+              <table className="offers">
+                <thead>
+                  <tr>
+                    <th>Auction</th>
+                    <th>Amount</th>
+                    <th>Rank</th>
+                    <th>Status</th>
+                    <th>When</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {wallet.history.map((h) => (
+                    <tr key={h.id}>
+                      <td>
+                        <Link to={`/auctions/${h.auctionId}`}>{h.auctionTitle}</Link>
+                      </td>
+                      <td>{formatCents(h.amount)}</td>
+                      <td>{h.rank === 1 ? 'winner' : `#${h.rank}`}</td>
+                      <td className={attemptClass(h.status)}>{attemptLabel(h.status)}</td>
+                      <td className="muted">{formatTime(h.createdAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
         </>
       )}
     </div>
   );
+}
+
+function attemptLabel(status: WalletAttempt['status']): string {
+  switch (status) {
+    case 'SUCCEEDED':
+      return 'paid';
+    case 'FAILED':
+      return 'payment failed';
+    case 'OFFERED':
+      return 'offered to you';
+    case 'DECLINED':
+      return 'declined';
+    case 'EXPIRED':
+      return 'offer expired';
+    case 'PENDING':
+      return 'pending';
+  }
+}
+
+function attemptClass(status: WalletAttempt['status']): string | undefined {
+  if (status === 'SUCCEEDED') return 'ok';
+  return status === 'OFFERED' ? undefined : 'muted';
 }

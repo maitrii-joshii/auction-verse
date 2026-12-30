@@ -23,6 +23,7 @@ export function Login() {
   const [password, setPassword] = useState(DEMO_PASSWORD);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showQuickPick, setShowQuickPick] = useState(false);
 
   if (ready && user) return <Navigate to={roleHome(user.role)} replace />;
 
@@ -76,25 +77,33 @@ export function Login() {
         <button type="submit" disabled={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
-      </form>
 
-      <section className="panel quick-picks">
-        <h2>Quick pick</h2>
-        <p className="muted">One click signs in as a seeded demo user.</p>
-        <div className="quick-pick-grid">
-          {QUICK_PICKS.map((u) => (
-            <button
-              key={u.email}
-              type="button"
-              disabled={busy}
-              onClick={() => void submit(u.email, DEMO_PASSWORD)}
-            >
-              {u.label}
-              <small>{u.role}</small>
-            </button>
-          ))}
-        </div>
-      </section>
+        <button
+          type="button"
+          className="quick-pick-toggle"
+          disabled={busy}
+          aria-expanded={showQuickPick}
+          onClick={() => setShowQuickPick((open) => !open)}
+        >
+          {showQuickPick ? 'Hide test accounts' : 'Quick pick (seeded test accounts)'}
+        </button>
+
+        {showQuickPick && (
+          <div className="quick-pick-grid">
+            {QUICK_PICKS.map((u) => (
+              <button
+                key={u.email}
+                type="button"
+                disabled={busy}
+                onClick={() => void submit(u.email, DEMO_PASSWORD)}
+              >
+                {u.label}
+                <small>{u.role}</small>
+              </button>
+            ))}
+          </div>
+        )}
+      </form>
     </div>
   );
 }

@@ -63,23 +63,32 @@ export function SellerNew() {
     }
   }
 
-  async function onCreate(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-
+  /** Creates the auction as a DRAFT and returns its id, or null when a field is invalid. */
+  async function createDraft(): Promise<number | null> {
     const startingPrice = parseDollarsToCents(starting);
     if (startingPrice === null) {
       setError('Enter a valid starting price (e.g. 100 or 99.50).');
-      return;
+      return null;
     }
     let reservePrice: number | null = null;
     if (reserve.trim() !== '') {
       reservePrice = parseDollarsToCents(reserve);
       if (reservePrice === null) {
         setError('Enter a valid reserve price, or leave it empty for no reserve.');
-        return;
+        return null;
       }
     }
+    const created = await apiFetch<{ auction: { id: number } }>('/auctions', {
+      method: 'POST',
+      body: { title, description, category, imageUrls, startingPrice, reservePrice },
+    });
+    return created.auction.id;
+  }
+
+  async function onCreate(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+
     const seconds = Number(durationSec);
     if (!Number.isInteger(seconds) || seconds <= 0) {
       setError('Duration must be a positive number of seconds.');
@@ -88,12 +97,10 @@ export function SellerNew() {
 
     setBusy(true);
     try {
-      const created = await apiFetch<{ auction: { id: number } }>('/auctions', {
-        method: 'POST',
-        body: { title, description, category, imageUrls, startingPrice, reservePrice },
-      });
+      const id = await createDraft();
+      if (id === null) return;
       // Schedule with the chosen duration; the server starts it immediately.
-      await apiFetch(`/auctions/${created.auction.id}/schedule`, {
+      await apiFetch(`/auctions/${id}/schedule`, {
         method: 'POST',
         body: { durationSec: seconds },
       });
@@ -105,12 +112,28 @@ export function SellerNew() {
     }
   }
 
+  /** Creates the listing but leaves it as a DRAFT, to schedule (or cancel) later from My listings. */
+  async function onSaveDraft() {
+    setError(null);
+    setBusy(true);
+    try {
+      const id = await createDraft();
+      if (id === null) return;
+      navigate('/seller/listings');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the draft.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="seller-new">
       <h1>New listing</h1>
       <p className="muted">
         Upload 1–4 photos, let the assistant draft the listing, check the comparables-based price
-        suggestion, edit anything, then publish and schedule.
+        suggestion, edit anything, then publish and schedule — or save it as a draft to schedule
+        later from My listings.
       </p>
 
       <form className="panel form" onSubmit={onCreate}>
@@ -219,9 +242,14 @@ export function SellerNew() {
 
         {error && <p className="error">{error}</p>}
 
-        <button type="submit" disabled={busy}>
-          {busy ? 'Creating…' : 'Create and schedule'}
-        </button>
+        <div className="row">
+          <button type="submit" disabled={busy}>
+            {busy ? 'Creating…' : 'Create and schedule'}
+          </button>
+          <button type="button" onClick={() => void onSaveDraft()} disabled={busy}>
+            Save as draft
+          </button>
+        </div>
       </form>
     </div>
   );

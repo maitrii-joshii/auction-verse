@@ -7,15 +7,26 @@ import type { AuctionView, SellerAuctionView } from '../lib/types';
 export function AuctionCard({
   auction,
   showReserve = false,
+  myBid = null,
 }: {
   auction: AuctionView | SellerAuctionView;
   showReserve?: boolean;
+  /** The current bidder's own highest bid on this auction, when known (bidder history). */
+  myBid?: number | null;
 }) {
   const reserve = showReserve ? (auction as SellerAuctionView).reservePrice : null;
   const live = auction.status === 'LIVE';
+  const cover = auction.imageUrls[0];
 
   return (
     <Link className="auction-card" to={`/auctions/${auction.id}`}>
+      {cover ? (
+        <img className="auction-card-image" src={cover} alt={auction.title} loading="lazy" />
+      ) : (
+        <div className="auction-card-image placeholder" aria-hidden="true">
+          no photo
+        </div>
+      )}
       <div className="auction-card-head">
         <span className={`badge badge-${auction.status.toLowerCase()}`}>{auction.status}</span>
         {live && <Countdown endsAt={auction.endsAt} />}
@@ -30,6 +41,7 @@ export function AuctionCard({
         </span>
         <span className="muted">{auction.bidCount} bids</span>
       </div>
+      {myBid !== null && <p className="muted">your bid {formatCents(myBid)}</p>}
       {auction.status === 'SCHEDULED' && auction.startsAt && (
         <p className="muted">starts {new Date(auction.startsAt).toLocaleTimeString()}</p>
       )}

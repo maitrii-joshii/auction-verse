@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createHarness, resetState, type Harness } from './support/harness';
-import { EMAILS, auth, createLiveAuction, placeBid, tokenFor } from './support/helpers';
+import { EMAILS, auth, createLiveAuction, placeBid, tokenFor, userId } from './support/helpers';
 
 /** EV-P2-25 (continued): listings, snapshots, bid history and visibility rules. */
 describe('auction listings and snapshots (EV-P2-25)', () => {
@@ -124,5 +124,50 @@ describe('auction listings and snapshots (EV-P2-25)', () => {
     expect(res.status).toBe(200);
     expect(res.body.bids).toHaveLength(1);
     expect(res.body.receipts).toHaveLength(1);
+  });
+
+  it("lists a bidder's own auctions with their highest bid (P4.7)", async () => {
+    const liveId = await createLiveAuction(h);
+    await placeBid(h, liveId, EMAILS.bidder1, 1_000);
+
+    const mine = await request(h.app)
+      .get('/api/bidder/auctions')
+      .set(...auth(await tokenFor(h, EMAILS.bidder1)));
+    expect(mine.status).toBe(200);
+    expect(mine.body.auctions.map((a: { id: number }) => a.id)).toEqual([liveId]);
+    expect(mine.body.auctions[0]).toMatchObject({ myHighestBid: 1_000, won: false });
+    expect(mine.body.won).toHaveLength(0);
+
+    // A bidder who did not take part sees nothing.
+    const other = await request(h.app)
+      .get('/api/bidder/auctions')
+      .set(...auth(await tokenFor(h, EMAILS.bidder2)));
+    expect(other.body.auctions).toHaveLength(0);
+
+    // Sellers and admins are not bidders.
+    expect(
+      (
+        await request(h.app)
+          .get('/api/bidder/auctions')
+          .set(...auth(await tokenFor(h, EMAILS.seller1)))
+      ).status,
+    ).toBe(403);
+    expect((await request(h.app).get('/api/bidder/auctions')).status).toBe(401);
+  });
+
+  it('flags the items that were sold to the bidder', async () => {
+    const liveId = await createLiveAuction(h);
+    await placeBid(h, liveId, EMAILS.bidder1, 1_000);
+    const bidder1Id = await userId(h, EMAILS.bidder1);
+    await h.prisma.$executeRawUnsafe(
+      `UPDATE auctions SET status = 'ENDED', outcome = 'SOLD', winner_id = ${bidder1Id},
+         final_price = 1000 WHERE id = ${liveId}`,
+    );
+
+    const mine = await request(h.app)
+      .get('/api/bidder/auctions')
+      .set(...auth(await tokenFor(h, EMAILS.bidder1)));
+    expect(mine.body.won).toHaveLength(1);
+    expect(mine.body.won[0]).toMatchObject({ id: liveId, won: true, winnerAlias: 'Bidder-1' });
   });
 });

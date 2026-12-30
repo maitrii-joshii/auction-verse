@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
-import type { AuctionSnapshot } from './types';
+import type { AuctionPaymentView, AuctionSnapshot } from './types';
 import { toAuctionView, toPublicBid } from './views';
 
 const PEOPLE = {
@@ -46,5 +46,32 @@ export async function loadSnapshot(
     take: bidLimit,
     include: { bidder: { select: { displayName: true } } },
   });
-  return { auction, bids: rows.reverse().map(toPublicBid) };
+  return {
+    auction,
+    bids: rows.reverse().map(toPublicBid),
+    payment: await loadPayment(prisma, auctionId, auction.outcome),
+  };
+}
+
+/**
+ * Summarises the payment/fallback flow for the room (P6.3). Only a SOLD auction has attempts. The
+ * current attempt is the highest rank; when it is terminal and none succeeded, the item is unsold.
+ */
+async function loadPayment(
+  prisma: PrismaClient,
+  auctionId: number,
+  outcome: string | null,
+): Promise<AuctionPaymentView | null> {
+  if (outcome !== 'SOLD') return null;
+  const rows = await prisma.paymentAttempt.findMany({
+    where: { auctionId },
+    orderBy: { rank: 'desc' },
+  });
+  if (rows.length === 0) return null;
+  const succeeded = rows.find((r) => r.status === 'SUCCEEDED');
+  if (succeeded) return { status: 'SUCCEEDED', rank: succeeded.rank, unsold: false };
+  const current = rows[0];
+  const terminal =
+    current.status === 'FAILED' || current.status === 'DECLINED' || current.status === 'EXPIRED';
+  return { status: current.status, rank: current.rank, unsold: terminal };
 }

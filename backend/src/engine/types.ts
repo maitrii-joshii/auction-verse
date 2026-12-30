@@ -56,6 +56,17 @@ export interface AuctionView {
   serverNow: number;
 }
 
+/**
+ * A bidder's own view of an auction they took part in (P4.7): the public view plus whether the item
+ * was sold to them and their own highest valid bid. Never exposes another bidder's identity.
+ */
+export interface BidderAuctionView extends AuctionView {
+  /** True when this auction ended SOLD with the requesting bidder as the winner. */
+  won: boolean;
+  /** The requesting bidder's own highest valid bid on this auction, or null. */
+  myHighestBid: number | null;
+}
+
 export interface AuctionUpdateEvent {
   auctionId: number;
   status: 'DRAFT' | 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
@@ -79,7 +90,22 @@ export interface AuctionEndedEvent {
   serverNow: number;
 }
 
+/**
+ * Payment/fallback state of an ended auction (P6.3), shown in the room so the winner and the seller
+ * can see that a failed charge moved the item on (or that it ended unsold).
+ */
+export interface AuctionPaymentView {
+  /** Status of the current (highest-rank) attempt. */
+  status: 'PENDING' | 'OFFERED' | 'SUCCEEDED' | 'FAILED' | 'DECLINED' | 'EXPIRED';
+  /** Rank of that attempt: 1 = winner, 2 = next-highest bidder, ... */
+  rank: number;
+  /** True when the fallback exhausted every candidate and the item is unsold. */
+  unsold: boolean;
+}
+
 export interface AuctionSnapshot {
   auction: AuctionView;
   bids: PublicBid[];
+  /** Present once the auction is SOLD and the payment flow has started; null otherwise. */
+  payment: AuctionPaymentView | null;
 }

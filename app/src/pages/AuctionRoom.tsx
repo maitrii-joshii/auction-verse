@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useClock } from '../lib/clock';
 import { formatCents, formatTime, parseDollarsToCents } from '../lib/format';
 import { newClientBidId } from '../lib/ids';
 import { useSocket } from '../lib/socket';
@@ -8,6 +7,7 @@ import { decideUpdate } from '../lib/time';
 import { Countdown } from '../components/Countdown';
 import type {
   AuctionEndedEvent,
+  AuctionPaymentView,
   AuctionSnapshot,
   AuctionUpdateEvent,
   AuctioneerSay,
@@ -24,7 +24,6 @@ export function AuctionRoom() {
   const { id } = useParams<{ id: string }>();
   const auctionId = Number(id);
   const socket = useSocket();
-  const clock = useClock();
 
   const [snapshot, setSnapshot] = useState<AuctionSnapshot | null>(null);
   const [ended, setEnded] = useState<AuctionEndedEvent | null>(null);
@@ -78,6 +77,9 @@ export function AuctionRoom() {
       if (ev.auctionId !== auctionId) return;
       lastVersion.current = ev.version;
       setEnded(ev);
+      // The payment fallback can promote a new buyer after the first `auction:ended`; pull a fresh
+      // snapshot so the winner and the payment/fallback status stay in sync.
+      socket.emit('snapshot:get', { auctionId });
     };
     const onSay = (msg: AuctioneerSay) => {
       if (msg.auctionId != null && msg.auctionId !== auctionId) return;
@@ -177,9 +179,20 @@ export function AuctionRoom() {
         </div>
         <div className="room-clock">
           <Countdown endsAt={a.endsAt} ended={isEnded} />
-          <span className="muted">instance {clock.instanceId ?? '—'}</span>
         </div>
       </header>
+
+      <section className="room-gallery" aria-label="Item photos">
+        {a.imageUrls.length > 0 ? (
+          a.imageUrls.map((url, i) => (
+            <img key={url} className="room-image" src={url} alt={`${a.title} photo ${i + 1}`} />
+          ))
+        ) : (
+          <div className="room-image placeholder" aria-hidden="true">
+            no photo
+          </div>
+        )}
+      </section>
 
       <section className="room-stats">
         <div className="stat">
@@ -224,12 +237,35 @@ export function AuctionRoom() {
               Outcome: {(ended?.outcome ?? a.outcome ?? 'ENDED').replace('_', ' ')}
             </p>
           )}
+          {snapshot.payment && (
+            <p className={paymentClass(snapshot.payment)}>{paymentText(snapshot.payment)}</p>
+          )}
           <p className="muted">Result decided by the server.</p>
         </section>
       )}
 
+      <section className="panel commentary">
+        <h2>Live commentary</h2>
+        {feed.length === 0 && (
+          <p className="muted">
+            Live commentary from the verified auctioneer appears here: committed bids, going
+            once/twice, corrections and the result.
+          </p>
+        )}
+        <ul className="feed feed-scroll">
+          {feed.map((m, i) => (
+            <li key={`${m.eventVersion ?? 'msg'}-${i}`}>
+              {m.text}
+              {m.source && (
+                <span className="muted"> · {m.source === 'LLM' ? 'AI' : 'template'}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+
       <div className="room-columns">
-        <section className="panel">
+        <section className="panel bid-panel">
           <h2>Bid</h2>
           {notice && <p className={notice.kind === 'ok' ? 'ok' : 'error'}>{notice.text}</p>}
           <form
@@ -282,55 +318,37 @@ export function AuctionRoom() {
           </p>
         </section>
 
-        <section className="panel">
+        <section className="panel bid-history-panel">
           <h2>Bid history ({snapshot.bids.length})</h2>
           {snapshot.bids.length === 0 && <p className="muted">No bids yet.</p>}
           {snapshot.bids.length > 0 && (
-            <table className="bids">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Amount</th>
-                  <th>Bidder</th>
-                  <th>Type</th>
-                  <th>Time</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...snapshot.bids].reverse().map((b) => (
-                  <tr key={b.seq}>
-                    <td>{b.seq}</td>
-                    <td>{formatCents(b.amount)}</td>
-                    <td>{b.bidderAlias}</td>
-                    <td>{b.kind === 'PROXY' ? 'max' : 'manual'}</td>
-                    <td className="muted">{formatTime(b.at)}</td>
+            <div className="scroll-area">
+              <table className="bids">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Amount</th>
+                    <th>Bidder</th>
+                    <th>Type</th>
+                    <th>Time</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {[...snapshot.bids].reverse().map((b) => (
+                    <tr key={b.seq}>
+                      <td>{b.seq}</td>
+                      <td>{formatCents(b.amount)}</td>
+                      <td>{b.bidderAlias}</td>
+                      <td>{b.kind === 'PROXY' ? 'max' : 'manual'}</td>
+                      <td className="muted">{formatTime(b.at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       </div>
-
-      <section className="panel">
-        <h2>Auctioneer</h2>
-        {feed.length === 0 && (
-          <p className="muted">
-            Live commentary from the verified auctioneer appears here: committed bids, going
-            once/twice, corrections and the result.
-          </p>
-        )}
-        <ul className="feed">
-          {feed.map((m, i) => (
-            <li key={`${m.eventVersion ?? 'msg'}-${i}`}>
-              {m.text}
-              {m.source && (
-                <span className="muted"> · {m.source === 'LLM' ? 'AI' : 'template'}</span>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
     </div>
   );
 }
@@ -350,12 +368,29 @@ function mergeUpdate(snap: AuctionSnapshot, ev: AuctionUpdateEvent): AuctionSnap
     serverNow: ev.serverNow,
   };
   const bids = ev.newBids.length > 0 ? [...snap.bids, ...ev.newBids] : snap.bids;
-  return { auction, bids };
+  return { auction, bids, payment: snap.payment };
 }
 
 function reserveLabel(reserveMet: boolean | null): string {
   if (reserveMet === null) return 'no reserve';
   return reserveMet ? 'met' : 'not met';
+}
+
+/** Human text for the payment/fallback state of an ended auction (P6.3). */
+function paymentText(p: AuctionPaymentView): string {
+  if (p.status === 'SUCCEEDED') return 'Payment received.';
+  if (p.status === 'OFFERED') {
+    return `Winner's payment failed — offered to the next-highest bidder (rank #${p.rank}).`;
+  }
+  if (p.unsold) return 'No bidder could pay — the item is unsold and was relisted.';
+  if (p.status === 'PENDING') return 'Charging the winner…';
+  return `Payment ${p.status.toLowerCase()} (rank #${p.rank}).`;
+}
+
+function paymentClass(p: AuctionPaymentView): string {
+  if (p.status === 'SUCCEEDED') return 'ok';
+  if (p.unsold || p.status === 'OFFERED' || p.status === 'PENDING') return 'muted';
+  return 'error';
 }
 
 function reasonText(reason?: string): string {

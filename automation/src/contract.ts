@@ -7,7 +7,7 @@
 
 export const AUTOMATION_QUEUE = 'automation-email';
 
-export type EmailKind = 'WINNER' | 'INVOICE' | 'PAYOUT' | 'RELIST';
+export type EmailKind = 'WINNER' | 'INVOICE' | 'PAYOUT' | 'RELIST' | 'OFFER';
 
 export interface RelistSuggestion {
   startPrice: number | null;

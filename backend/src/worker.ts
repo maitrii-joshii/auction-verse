@@ -67,6 +67,7 @@ async function main(): Promise<void> {
     prisma,
     stripe,
     queues,
+    publisher,
     logger,
     payments: {
       enabled: config.payments.enabled,

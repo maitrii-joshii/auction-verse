@@ -73,6 +73,7 @@ export async function createHarness(): Promise<Harness> {
     prisma,
     stripe,
     queues,
+    publisher,
     logger,
     payments: { enabled: true, offerTtlSec: 300, publishableKey: 'pk_test_fake' },
     comparablesK: config.ai.comparablesK,

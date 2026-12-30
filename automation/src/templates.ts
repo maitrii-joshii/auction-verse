@@ -113,6 +113,38 @@ export function payoutEmail(data: PayoutData): EmailContent {
   };
 }
 
+export interface OfferData {
+  auctionTitle: string;
+  bidderName: string;
+  amount: number;
+  /** ISO timestamp the offer expires, or null. */
+  expiresAt: string | null;
+}
+
+export function offerEmail(data: OfferData): EmailContent {
+  const amount = formatCents(data.amount);
+  const deadline = data.expiresAt ? new Date(data.expiresAt).toLocaleString('en-US') : null;
+  return {
+    subject: `You are next in line: ${data.auctionTitle}`,
+    text: [
+      `Hi ${data.bidderName},`,
+      `The winner's payment for "${data.auctionTitle}" did not go through.`,
+      `You can buy it for ${amount} (your highest bid).`,
+      deadline
+        ? `Open your wallet and accept it before ${deadline}.`
+        : 'Open your wallet to accept it.',
+    ].join('\n'),
+    html: wrap('You are next in line', [
+      `Hi <strong>${escapeHtml(data.bidderName)}</strong>,`,
+      `The winner's payment for <strong>${escapeHtml(data.auctionTitle)}</strong> did not go through.`,
+      `You can buy it for <strong>${escapeHtml(amount)}</strong> (your highest bid).`,
+      deadline
+        ? `Open your wallet and accept it before <strong>${escapeHtml(deadline)}</strong>.`
+        : 'Open your wallet to accept it.',
+    ]),
+  };
+}
+
 export interface RelistData {
   auctionTitle: string;
   suggestion: RelistSuggestion;

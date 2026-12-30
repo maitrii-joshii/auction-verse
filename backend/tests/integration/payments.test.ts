@@ -95,6 +95,11 @@ describe('payment fallback with Stripe mocked (EV-P6-16)', () => {
     expect(accepted.body.status).toBe('SUCCEEDED');
     expect((await attempts(id)).map((a) => a.status)).toEqual(['FAILED', 'SUCCEEDED']);
 
+    // The fallback buyer becomes the auction's winner at their own bid (P6.3).
+    const auction = await h.prisma.auction.findUniqueOrThrow({ where: { id } });
+    expect(auction.winnerId).toBe(await userId(h, EMAILS.bidder1));
+    expect(auction.finalPrice).toBe(1_000);
+
     const again = await accept();
     expect(again.status).toBe(409);
     expect(again.body.error.code).toBe('OFFER_NOT_ACTIVE');

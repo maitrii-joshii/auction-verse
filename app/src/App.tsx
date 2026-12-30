@@ -9,6 +9,7 @@ import { Auctions } from './pages/Auctions';
 import { AuctionRoom } from './pages/AuctionRoom';
 import { SellerListings } from './pages/SellerListings';
 import { SellerNew } from './pages/SellerNew';
+import { BidderAuctions } from './pages/BidderAuctions';
 import { AdminFraud } from './pages/AdminFraud';
 import { Wallet } from './pages/Wallet';
 
@@ -30,6 +31,7 @@ export function App() {
                   <Route path="/auctions/:id" element={<AuctionRoom />} />
                   <Route element={<RequireRole roles={['BIDDER']} />}>
                     <Route path="/wallet" element={<Wallet />} />
+                    <Route path="/bidder/auctions" element={<BidderAuctions />} />
                   </Route>
                   <Route element={<RequireRole roles={['SELLER', 'ADMIN']} />}>
                     <Route path="/seller/listings" element={<SellerListings />} />

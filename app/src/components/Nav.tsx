@@ -16,6 +16,7 @@ export function Nav() {
       <span className="brand">AuctionVerse</span>
       <nav className="nav-links">
         <NavLink to="/auctions">Auctions</NavLink>
+        {bidder && <NavLink to="/bidder/auctions">My bids</NavLink>}
         {bidder && <NavLink to="/wallet">Wallet</NavLink>}
         {seller && <NavLink to="/seller/listings">My listings</NavLink>}
         {seller && <NavLink to="/seller/new">New listing</NavLink>}

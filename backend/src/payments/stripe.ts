@@ -92,9 +92,11 @@ export class StripeClient implements StripeGateway {
   }
 
   async createSetupIntent(customerId: string): Promise<StripeSetupIntent | null> {
+    // No `payment_method_types`: current Stripe API versions reject it and manage the enabled
+    // payment methods from the Dashboard (dynamic payment methods). `usage: off_session` keeps the
+    // saved method usable for the later off-session winner charge.
     const body = await this.request('POST', '/v1/setup_intents', {
       customer: customerId,
-      'payment_method_types[]': 'card',
       usage: 'off_session',
     });
     return toSetupIntent(body);

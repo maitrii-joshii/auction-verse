@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { Logger } from '../logger';
 import type { PaymentJob } from '../engine/jobs';
 import type { JobQueues } from '../engine/queues';
+import type { Publisher } from '../engine/publisher';
 import { dbNow } from '../engine/snapshot';
 import { AppError } from '../http/errors';
 import { findComparables, medianCents } from '../ai/comparables';
@@ -14,6 +15,7 @@ export interface PaymentServiceDeps {
   prisma: PrismaClient;
   stripe: StripeGateway;
   queues: JobQueues;
+  publisher: Publisher;
   logger: Logger;
   /** From config.payments: enabled, offerTtlSec, publishableKey. */
   payments: { enabled: boolean; offerTtlSec: number; publishableKey: string | undefined };
@@ -30,11 +32,29 @@ export interface WalletOffer {
   createdAt: string;
 }
 
+/** One row in the bidder's payment history (any status), so the wallet can show what happened. */
+export interface WalletAttempt {
+  id: number;
+  auctionId: number;
+  auctionTitle: string;
+  amount: number;
+  rank: number;
+  status: AttemptStatus;
+  offerExpiresAt: string | null;
+  createdAt: string;
+}
+
 export interface WalletView {
   paymentsEnabled: boolean;
   hasCard: boolean;
   cardFingerprint: string | null;
+  /** Brand and last four digits of the saved card (best-effort, read from Stripe). */
+  cardBrand: string | null;
+  cardLast4: string | null;
+  /** Live, actionable offers (OFFERED and not yet expired). */
   offers: WalletOffer[];
+  /** Recent payment attempts of any status, newest first (winner charges, offers, declines, ...). */
+  history: WalletAttempt[];
 }
 
 export interface SetupIntentResult {
@@ -92,12 +112,43 @@ export class PaymentService {
       where: { id: userId },
       select: { paymentMethodId: true, cardFingerprint: true },
     });
+    // Best-effort: show the saved card's brand/last4. A Stripe hiccup must not break the page.
+    let cardBrand: string | null = null;
+    let cardLast4: string | null = null;
+    if (user?.paymentMethodId && this.deps.stripe.configured) {
+      const pm = await this.deps.stripe.retrievePaymentMethod(user.paymentMethodId);
+      cardBrand = pm?.brand ?? null;
+      cardLast4 = pm?.last4 ?? null;
+    }
     return {
       paymentsEnabled: this.deps.payments.enabled,
       hasCard: user?.paymentMethodId != null,
       cardFingerprint: user?.cardFingerprint ?? null,
+      cardBrand,
+      cardLast4,
       offers: await this.listOffers(userId),
+      history: await this.listHistory(userId),
     };
+  }
+
+  /** The bidder's recent payment attempts of any status, newest first (winner charge, offers, ...). */
+  async listHistory(userId: number): Promise<WalletAttempt[]> {
+    const rows = await this.deps.prisma.paymentAttempt.findMany({
+      where: { bidderId: userId },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+      include: { auction: { select: { title: true } } },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      auctionId: r.auctionId,
+      auctionTitle: r.auction.title,
+      amount: r.amount,
+      rank: r.rank,
+      status: r.status,
+      offerExpiresAt: r.offerExpiresAt?.toISOString() ?? null,
+      createdAt: r.createdAt.toISOString(),
+    }));
   }
 
   /** POST /payments/setup-intent: create/reuse the Stripe customer and start a SetupIntent (P6.1). */
@@ -293,7 +344,7 @@ export class PaymentService {
    */
   private async charge(
     auction: { id: number; title: string; sellerId: number },
-    attempt: { id: number; bidderId: number; amount: number; status: AttemptStatus },
+    attempt: { id: number; bidderId: number; amount: number; rank: number; status: AttemptStatus },
   ): Promise<ChargeOutcome> {
     if (attempt.status === 'SUCCEEDED') return 'SUCCEEDED';
 
@@ -338,6 +389,9 @@ export class PaymentService {
         where: { id: attempt.id },
         data: { status: 'SUCCEEDED', stripePaymentIntentId: result.id },
       });
+      // A fallback buyer (rank >= 2) becomes the auction's winner, so the room and the listings show
+      // the bidder who actually paid instead of the one whose charge failed (P6.3).
+      if (attempt.rank >= 2) await this.promoteBuyer(auction.id, attempt.bidderId, attempt.amount);
       await Promise.all([
         this.deps.queues.enqueueEmail({ kind: 'WINNER', auctionId: auction.id, attemptId: attempt.id }),
         this.deps.queues.enqueueEmail({ kind: 'INVOICE', auctionId: auction.id, attemptId: attempt.id }),
@@ -410,6 +464,8 @@ export class PaymentService {
         },
       });
       await this.deps.queues.scheduleOfferExpiry(auctionId, created.id, expiresAt.getTime(), now);
+      // Notify the offered bidder by email so the offer is not missed before it expires (§7.8).
+      await this.deps.queues.enqueueEmail({ kind: 'OFFER', auctionId, attemptId: created.id });
       this.deps.logger.info(
         { auctionId, rank, bidderId: candidate.bidderId, amount: candidate.amount },
         'payment offered to next bidder',
@@ -477,6 +533,36 @@ export class PaymentService {
       throw new AppError(403, 'FORBIDDEN', 'This offer belongs to another bidder');
     }
     return attempt;
+  }
+
+  /**
+   * Makes a fallback buyer (rank >= 2) the auction's winner and broadcasts the change, so live rooms
+   * and the seller's listings show who actually paid instead of the bidder whose charge failed (P6.3).
+   * Idempotent: only a SOLD auction is updated, and only when the winner actually changes.
+   */
+  private async promoteBuyer(auctionId: number, bidderId: number, amount: number): Promise<void> {
+    const [auction, bidder] = await Promise.all([
+      this.deps.prisma.auction.findUnique({
+        where: { id: auctionId },
+        select: { version: true, outcome: true, winnerId: true },
+      }),
+      this.deps.prisma.user.findUnique({ where: { id: bidderId }, select: { displayName: true } }),
+    ]);
+    if (!auction || auction.outcome !== 'SOLD' || auction.winnerId === bidderId) return;
+    const version = auction.version + 1;
+    await this.deps.prisma.auction.update({
+      where: { id: auctionId },
+      data: { winnerId: bidderId, finalPrice: amount, version },
+    });
+    this.deps.publisher.auctionEnded({
+      auctionId,
+      version,
+      outcome: 'SOLD',
+      finalPrice: amount,
+      winnerAlias: bidder?.displayName ?? null,
+      serverNow: await dbNow(this.deps.prisma),
+    });
+    this.deps.logger.info({ auctionId, bidderId, amount }, 'fallback buyer promoted to winner');
   }
 
   private async markFailed(attemptId: number, paymentIntentId: string | null): Promise<void> {

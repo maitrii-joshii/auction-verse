@@ -65,9 +65,25 @@ export interface SellerAuctionView extends AuctionView {
   durationSec: number;
 }
 
+/** A bidder's own view of an auction they took part in (backend BidderAuctionView). */
+export interface BidderAuctionView extends AuctionView {
+  /** True when this auction ended SOLD with the current bidder as the winner. */
+  won: boolean;
+  /** The current bidder's own highest valid bid on this auction, or null. */
+  myHighestBid: number | null;
+}
+
+/** Payment/fallback state of an ended auction (backend AuctionPaymentView). */
+export interface AuctionPaymentView {
+  status: 'PENDING' | 'OFFERED' | 'SUCCEEDED' | 'FAILED' | 'DECLINED' | 'EXPIRED';
+  rank: number;
+  unsold: boolean;
+}
+
 export interface AuctionSnapshot {
   auction: AuctionView;
   bids: PublicBid[];
+  payment: AuctionPaymentView | null;
 }
 
 export interface AuctionUpdateEvent {
@@ -172,12 +188,30 @@ export interface WalletOffer {
   createdAt: string;
 }
 
+/** One row in the bidder's payment history (any status). */
+export interface WalletAttempt {
+  id: number;
+  auctionId: number;
+  auctionTitle: string;
+  amount: number;
+  rank: number;
+  status: 'PENDING' | 'OFFERED' | 'SUCCEEDED' | 'FAILED' | 'DECLINED' | 'EXPIRED';
+  offerExpiresAt: string | null;
+  createdAt: string;
+}
+
 /** Response of GET /wallet. */
 export interface WalletView {
   paymentsEnabled: boolean;
   hasCard: boolean;
   cardFingerprint: string | null;
+  /** Brand and last four digits of the saved card (best-effort, from Stripe). */
+  cardBrand: string | null;
+  cardLast4: string | null;
+  /** Live, actionable offers (OFFERED and not yet expired). */
   offers: WalletOffer[];
+  /** Recent payment attempts of any status, newest first. */
+  history: WalletAttempt[];
 }
 
 /** Response of POST /payments/setup-intent. */

@@ -20,7 +20,7 @@ export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
  */
 export const AUTOMATION_QUEUE = 'automation-email';
 
-export type EmailKind = 'WINNER' | 'INVOICE' | 'PAYOUT' | 'RELIST';
+export type EmailKind = 'WINNER' | 'INVOICE' | 'PAYOUT' | 'RELIST' | 'OFFER';
 
 /** A relisting suggestion computed by the worker and rendered by the automation service (P6.4). */
 export interface RelistSuggestion {
