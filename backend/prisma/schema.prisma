@@ -161,6 +161,24 @@ model Bid {
   @@map("bids")
 }
 
+// One stored ack per (bidder, clientBidId): lets a retried request get the original result, also for
+// requests that created no bid row (rejections, max bids that change nothing visible). EC-P2-02.
+model BidReceipt {
+  id          Int      @id @default(autoincrement())
+  auctionId   Int      @map("auction_id")
+  bidderId    Int      @map("bidder_id")
+  clientBidId String   @map("client_bid_id")
+  // The request as decided under the lock: { kind: 'MANUAL' | 'MAX', amount, atMs }. Used by the
+  // load-test verifier to replay actions through the domain (P3).
+  request     Json
+  ack         Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([bidderId, clientBidId])
+  @@index([auctionId])
+  @@map("bid_receipts")
+}
+
 model MaxBid {
   auctionId Int      @map("auction_id")
   bidderId  Int      @map("bidder_id")

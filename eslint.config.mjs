@@ -22,6 +22,11 @@ export default tseslint.config(
     },
   },
   {
+    // Verification scripts read loosely typed JSON from the API and sockets.
+    files: ['backend/scripts/**/*.ts'],
+    rules: { '@typescript-eslint/no-explicit-any': 'off' },
+  },
+  {
     files: ['app/**/*.{ts,tsx}'],
     languageOptions: {
       globals: { ...globals.browser },

@@ -9,12 +9,16 @@ import { createAuthMiddleware } from './auth/middleware';
 import { createErrorHandler, notFoundHandler } from './http/errors';
 import { createOpsRouter } from './http/routes/ops';
 import { createAuthRouter } from './http/routes/auth';
+import { createAuctionsRouter } from './http/routes/auctions';
+import { createAuditRouter } from './http/routes/audit';
+import type { AuctionService } from './engine/auctionService';
 
 export interface AppDeps {
   config: Config;
   logger: Logger;
   prisma: PrismaClient;
   redis: Redis;
+  auctionService: AuctionService;
 }
 
 /** Builds the Express app. No listening here, so tests (Supertest, P7) can use it directly. */
@@ -47,6 +51,16 @@ export function createApp(deps: AppDeps): Express {
   const api = express.Router();
   api.use(createOpsRouter({ instanceId: config.instanceId, prisma, redis }));
   api.use(createAuthRouter({ prisma, auth, jwt: config.jwt }));
+  api.use(
+    createAuctionsRouter({
+      prisma,
+      auth,
+      service: deps.auctionService,
+      maxExtensions: config.auction.snipeMaxExtensions,
+    }),
+  );
+  // The audit route exists only when the flag is on (EC-P2-18).
+  if (config.enableTestEndpoints) api.use(createAuditRouter({ prisma, auth }));
   app.use('/api', api);
 
   app.use(notFoundHandler);

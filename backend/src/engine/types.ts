@@ -1,0 +1,85 @@
+import type { EngineRejectionReason } from './decision';
+
+export type AckRejectionReason =
+  | EngineRejectionReason
+  | 'AUCTION_NOT_FOUND'
+  | 'FORBIDDEN_ROLE'
+  | 'RATE_LIMITED'
+  | 'INVALID_PAYLOAD'
+  | 'INTERNAL_ERROR';
+
+/** Ack returned for every bid:place / maxbid:set (§6.1). Exactly one per request. */
+export interface BidAck {
+  status: 'ACCEPTED' | 'REJECTED';
+  reason?: AckRejectionReason;
+  /** `seq` of the actor's own (last) bid row created by this request. */
+  seq?: number;
+  version: number;
+  instanceId: string;
+}
+
+/** Public bid row: bidders appear under an alias only. */
+export interface PublicBid {
+  seq: number;
+  amount: number;
+  kind: 'MANUAL' | 'PROXY';
+  bidderAlias: string;
+  at: string;
+}
+
+/**
+ * Public auction state sent to clients. Never contains `reservePrice`; only `reserveMet` (EC-P2-19).
+ * `minNextBid` is computed by the server from the domain rules.
+ */
+export interface AuctionView {
+  id: number;
+  title: string;
+  description: string;
+  category: string;
+  imageUrls: string[];
+  sellerAlias: string;
+  status: 'DRAFT' | 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
+  startingPrice: number;
+  currentPrice: number;
+  minNextBid: number;
+  leaderAlias: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  extensionCount: number;
+  maxExtensions: number;
+  version: number;
+  reserveMet: boolean | null;
+  bidCount: number;
+  outcome: 'SOLD' | 'RESERVE_NOT_MET' | 'NO_BIDS' | null;
+  winnerAlias: string | null;
+  finalPrice: number | null;
+  serverNow: number;
+}
+
+export interface AuctionUpdateEvent {
+  auctionId: number;
+  status: 'DRAFT' | 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
+  version: number;
+  price: number;
+  minNextBid: number;
+  leaderAlias: string | null;
+  endsAt: string | null;
+  serverNow: number;
+  extensionCount: number;
+  reserveMet: boolean | null;
+  newBids: PublicBid[];
+}
+
+export interface AuctionEndedEvent {
+  auctionId: number;
+  version: number;
+  outcome: 'SOLD' | 'RESERVE_NOT_MET' | 'NO_BIDS';
+  finalPrice: number | null;
+  winnerAlias: string | null;
+  serverNow: number;
+}
+
+export interface AuctionSnapshot {
+  auction: AuctionView;
+  bids: PublicBid[];
+}
