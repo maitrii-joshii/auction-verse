@@ -6,8 +6,7 @@ Stripe test-mode payments with next-highest-bidder fallback.
 
 Design documents: [problem statement](docs/problemStatement.md) ·
 [architecture](docs/systemArchitecture.md) · [implementation plan](docs/implementationPlan.md) ·
-[edge cases](docs/edgeCase.md) · [DECISIONS.md](DECISIONS.md) · [prompts used](docs/prompts.md) ·
-[demo script](docs/demoScript.md)
+[edge cases](docs/edgeCase.md) · [DECISIONS.md](DECISIONS.md) · [prompts used](docs/prompts.md)
 
 ## Prerequisites
 

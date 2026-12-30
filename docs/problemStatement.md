@@ -14,7 +14,6 @@ This project is a take-home engineering assessment from **BuildableLabs** for th
 
 | Constraint       | Detail                                                                                                                                                   |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Time limit       | 6 hours from the confirmed start time                                                                                                                   |
 | Tooling          | Free, open-source, or free-tier tools only. No paid API keys or services.                                                                                |
 | Required phases  | Phase 1 (Live Bidding) and Phase 2 (AI)                                                                                                                  |
 | Bonus phase      | Phase 3 (Payments + Automation)                                                                                                                          |
@@ -195,7 +194,6 @@ The project is successful when a reviewer can, on a laptop:
 
 ## 9. Constraints Summary
 
-- **Time:** 6 hours from confirmed start.
 - **Cost:** Free / open-source / free-tier only; no paid keys or services.
 - **Architecture:** Server-authoritative bidding; at least 2 concurrently running backend instances behind a load balancer.
 - **Anti-sniping window:** final 30 seconds, with a cap on extensions.

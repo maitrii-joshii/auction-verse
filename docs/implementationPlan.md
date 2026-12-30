@@ -2,7 +2,7 @@
 
 > **References:** [problemStatement.md](problemStatement.md) (requirement IDs: O-x, P1-x, P2-x, P3-x, T-x, D-x) and [systemArchitecture.md](systemArchitecture.md) (section numbers §x, design decisions K-x).
 > **Status:** The phases, their order and the planning decisions below were discussed and approved before writing.
-> **Time budget:** 6 hours in total. Phases are listed in order with their dependencies; no phase has its own time limit.
+> **Ordering:** Phases are listed in order with their dependencies and implemented sequentially.
 
 ---
 
@@ -298,7 +298,7 @@ Commit: `phase(P6): …`
 | P7.5 | `README.md`: prerequisites, one-command start, URLs, seeded accounts, how to reproduce every feature, test commands, **measured results** (load test and fraud test).                                             | D2, T-7         |
 | P7.6 | `DECISIONS.md`: decisions K1–K14 with alternatives and trade-offs, plus resolved open points (increment bands, snipe cap, fraud thresholds, dataset size).                                                        | D3              |
 | P7.7 | Prompt sharing: `docs/prompts.md` (or a chat link).                                                                                                                                                              | D4              |
-| P7.8 | Demo script and recording (≤ 5 minutes): concurrent auctions, load test, clock skew, AI listing, auctioneer, fraud test + admin, payment fallback + Mailpit.                                                      | D6              |
+| P7.8 | Demo recording (≤ 5 minutes): concurrent auctions, load test, clock skew, AI listing, auctioneer, fraud test + admin, payment fallback + Mailpit.                                                      | D6              |
 
 D5 (n8n export) does not apply, because automation uses BullMQ workers (K13).
 
@@ -366,4 +366,4 @@ Commit: `phase(P7): …`
 | Unreliable timing in Docker on Windows/macOS                          | All deadlines use the database clock; the client countdown is display-only.                                                  |
 | Stripe test API unreachable                                           | Payment steps skip cleanly (P6.6); integration tests mock Stripe.                                                            |
 | Integration tests run only at the end (PD3) and may find defects late | Unit tests and exit checks M0–M6 catch most defects earlier; P7.3 includes time for fixes and re-runs of every proof.        |
-| No fallback cuts (PD4) within the 6-hour budget                       | Strict phase order with backend first, so the required phases are complete before the bonus phase starts.                    |
+| No fallback cuts (PD4)                       | Strict phase order with backend first, so the required phases are complete before the bonus phase starts.                    |

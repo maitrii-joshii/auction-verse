@@ -2,7 +2,7 @@
 
 > **Reference:** [problemStatement.md](problemStatement.md). Requirement IDs (P1-x, P2-x, P3-x, T-x, O-x) refer to that document.
 > **Status:** Technology and design decisions in this document were discussed and explicitly approved before writing. Items marked **(configurable)** are defaults that can be changed through environment variables.
-> **Time budget:** 6 hours. The design favours the simplest approach that can be shown to be correct.
+> **Design principle:** The design favours the simplest approach that can be shown to be correct.
 
 ---
 
@@ -493,7 +493,7 @@ These will also be recorded, with more detail, in `DECISIONS.md` (D3).
 
 ---
 
-## 13. Implementation Priority (6-Hour Budget)
+## 13. Implementation Priority
 
 1. **Foundation:** Compose (Nginx, 2× API, worker, Postgres, Redis, init), Prisma schema, seed, auth.
 2. **Phase 1 core:** domain rules + bid engine + Socket.IO rooms + close jobs + clock sync + bidder room UI.
